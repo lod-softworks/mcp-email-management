@@ -125,6 +125,10 @@ All sensitive values—specifically **client API keys** and **mailbox passwords*
 | **Email Sending Switch** | `EmailSending--Enabled` | `EmailSending--Enabled` | `true` | Global safety switch controlling whether MCP clients can send outgoing emails via SMTP. |
 | **Mailbox Password** | `Passwords--<mailbox-id>` | `Passwords--personal` | `my-secure-email-password` | Password matching the mailbox's `Id` in `appsettings.json`. |
 
+### Reverse Proxy Configuration
+
+Behind a reverse proxy, list the networks it connects from as CIDRs in `ForwardedHeaders:TrustedNetworks` so the forwarded client address and scheme are used. When it is empty, only loopback is trusted.
+
 ### Email Sending Configuration
 
 Outgoing email delivery via SMTP is controlled by a dedicated configuration safety flag:
