@@ -12,6 +12,7 @@ Quick index for agents. Update as the repository grows.
 | `.agents/rules/` | Universal guardrails and process rules |
 | `.agents/skills/` | Optional stack/workflow skills |
 | `src/Lod.EmailManagement.Mcp/` | ASP.NET Core project root (API & MCP server) |
+| `src/Lod.EmailManagement.Mcp/Configuration/ForwardedHeadersConfigurationExtensions.cs` | `AddConfiguredForwardedHeaders()`: accepts X-Forwarded-For and X-Forwarded-Proto only from loopback and the CIDRs in `ForwardedHeaders:TrustedNetworks`; invalid CIDRs stop startup |
 | `test/Lod.EmailManagement.Mcp.Tests/` | Unit and integration tests project root |
 
 ## Rules

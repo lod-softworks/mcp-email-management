@@ -10,6 +10,9 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 // Azure Key Vault
 builder.Configuration.AddAzureKeyVault();
 
+// Reverse proxy
+builder.Services.AddConfiguredForwardedHeaders(builder.Configuration);
+
 // Configuration options
 builder.Services.Configure<KeyVaultOptions>(builder.Configuration.GetSection(KeyVaultOptions.SectionName));
 builder.Services.Configure<EmailSendingOptions>(builder.Configuration.GetSection(EmailSendingOptions.SectionName));
@@ -35,6 +38,7 @@ builder.Services.AddMcpServer()
 
 WebApplication app = builder.Build();
 
+app.UseForwardedHeaders();
 app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
