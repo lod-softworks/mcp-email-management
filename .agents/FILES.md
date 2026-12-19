@@ -6,14 +6,21 @@ Quick index for agents. Update as the repository grows.
 |------|---------|
 | `AGENTS.md` | Agent entry point; rules and skills index |
 | `LICENSE` | MIT License |
-| `README.md` | Human-facing project overview |
+| `README.md` | Human-facing project overview and configuration guide |
 | `REQUIREMENTS.md` | Living PRD and implementation notes |
 | `Lod.EmailManagement.slnx` | Solution file (at repository root) |
 | `.agents/rules/` | Universal guardrails and process rules |
 | `.agents/skills/` | Optional stack/workflow skills |
-| `src/Lod.EmailManagement.Mcp/` | ASP.NET Core project root (API & MCP server) |
-| `src/Lod.EmailManagement.Mcp/Configuration/ForwardedHeadersConfigurationExtensions.cs` | `AddConfiguredForwardedHeaders()`: accepts X-Forwarded-For and X-Forwarded-Proto only from loopback and the CIDRs in `ForwardedHeaders:TrustedNetworks`; invalid CIDRs stop startup |
-| `test/Lod.EmailManagement.Mcp.Tests/` | Unit and integration tests project root |
+| `src/Lod.EmailManagement.Mcp/` | ASP.NET Core project root (OAuth 2.1, Razor Pages UI, and MCP server) |
+| `src/Lod.EmailManagement.Mcp/Program.cs` | App startup, Key Vault, Data Protection, Forwarded Headers, Rate Limiting, Razor Pages, OAuth, Health Checks, and MCP wiring |
+| `src/Lod.EmailManagement.Mcp/Configuration/` | Lod infrastructure extensions (`AzureKeyVault`, `DataProtection`, `ForwardedHeaders`, `OAuthRateLimiting`), `MicrosoftAuthOptions`, `OAuthServerOptions`, and `MailboxAccountOptions` |
+| `src/Lod.EmailManagement.Mcp/OAuth/` | Built-in OAuth 2.1 + DCR endpoints, multi-user Microsoft OAuth whitelist authorizer/policy, encrypted client & refresh token stores, PKCE, and validation |
+| `src/Lod.EmailManagement.Mcp/Mcp/` | Dynamic tool catalog, global mailbox catalog, JWT/MCP auth configuration, and `tools/list` + `tools/call` per-client tool and mailbox authorization filter |
+| `src/Lod.EmailManagement.Mcp/Pages/` | Refined Console Razor Pages UI (`Index`, `Clients`, `Auth/AccessDenied`, `OAuth/Authorize`, `WellKnownClientIconResolver`, shared `_Layout` & `_ClientIcon`) |
+| `src/Lod.EmailManagement.Mcp/wwwroot/` | Static CSS design tokens, favicons, Lod Softworks logos, and access-denied illustration |
+| `src/Lod.EmailManagement.Mcp/Models/` | C# `record class` email and mailbox domain models |
+| `src/Lod.EmailManagement.Mcp/Services/` | `EmailMcpTools` (14 MCP tools with `list_mailboxes` client scoping) and MailKit `ImapMailboxService`, `ImapClientFactory`, `SmtpClientFactory` |
+| `test/Lod.EmailManagement.Mcp.Tests/` | Unit tests (MailKit services, Azure Key Vault, Data Protection, OAuth stores/validator, PKCE, Microsoft Auth whitelist/options, tool & mailbox policies, client icons) and `WebApplicationFactory` integration tests |
 
 ## Rules
 

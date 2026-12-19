@@ -4,24 +4,34 @@ Maintain this file as a living requirements and implementation document. Agents 
 
 ## Project Overview
 
-**Email Management MCP** is an ASP.NET Core service that exposes a Model Context Protocol (MCP) server. It enables autonomous AI agents and automated workflows to securely connect to, inspect, and organize email accounts via standardized MCP tools.
+**Email Management MCP** (`Lod.EmailManagement.Mcp`) is an ASP.NET Core (.NET 10) service that exposes a Model Context Protocol (MCP) server over Streamable HTTP (`/mcp`) using `ModelContextProtocol.AspNetCore` (`2.4.1`). It enables autonomous AI agents and automated workflows (such as Claude, ChatGPT, Cursor, Muse, and VS Code) to dynamically register via OAuth 2.0 Dynamic Client Registration (RFC 7591), authenticate via OAuth 2.1 with PKCE `S256`, and securely inspect, organize, and send email across authorized mailboxes via IMAP/SMTP.
 
-The service connects to email providers via **IMAP/SMTP** (using MailKit/MimeKit) and retrieves sensitive connection secrets (host configurations, credentials, passwords, tokens) securely from **Azure Key Vault**.
+The service connects to global email accounts via **IMAP/SMTP** (MailKit/MimeKit) and retrieves sensitive connection secrets (mailbox passwords, Microsoft OAuth credentials, etc.) securely from **Azure Key Vault**. Authorized operators sign in via Microsoft OAuth (`MicrosoftAuth:AllowedUsers`) in the built-in Razor Pages console to approve clients and assign both **MCP tool allowlists** and **mailbox allowlists** per client.
 
 ## Goals
 
-- **Agentic Workflow Enablement**: Expose structured, low-latency MCP tools over Streamable HTTP and Server-Sent Events (SSE) so agents (Cursor, Claude, Copilot, custom agent runners) can inspect and manage emails in real time.
-- **Protocol Standardization**: Connect to standard email backends via IMAP (for retrieval, folder listing, moving, trashing) and SMTP (for outgoing email delivery).
-- **Safe Deletions (Soft Delete / Trash)**: Ensure item trashing always moves messages internally to the designated Trash/Deleted Items folder rather than permanently deleting them from the mail store.
-- **Secure Secrets Management**: Zero hardcoded credentials; all server details, access keys, and passwords are retrieved from Azure Key Vault using `DefaultAzureCredential` / Managed Identity.
-- **Lod Softworks Compliance**: Strict adherence to Lod Softworks engineering conventions: file-scoped namespaces, record classes for models, primary constructors, explicit typing, no `Async` suffix on async methods, and solution layout under `src/`.
+- **Agentic Workflow Enablement**: Host a Streamable HTTP MCP server at `/mcp` using `ModelContextProtocol.AspNetCore` (`2.4.1`).
+- **Built-in OAuth 2.1 Authorization Server + DCR (RFC 7591)**:
+  - Publish RFC 9728 Protected Resource Metadata (`/.well-known/oauth-protected-resource/mcp`) and RFC 8414 Authorization Server Metadata (`/.well-known/oauth-authorization-server`).
+  - Support Dynamic Client Registration (`POST /oauth/register`) for public (`none`) and confidential (`client_secret_post`, `client_secret_basic`) clients, strict `https://` and loopback `http://` redirect URI validation, and bounded ephemeral pending client storage.
+  - Enforce mandatory PKCE (`S256`), single-use rotating refresh tokens (`refresh_token`) with an idempotent rotation grace window (`OAuth:RefreshTokenRotationGraceSeconds`), RFC 8707 `resource` indicator validation, token revocation (`POST /oauth/revoke`), and per-IP rate limiting on `/oauth/register` and `POST /oauth/authorize`.
+  - Persist the auto-generated HS256 JWT signing key, owner-approved client registrations, and SHA-256-hashed refresh tokens encrypted via ASP.NET Core Data Protection (`DataProtection:KeysPath`).
+- **Multi-User Microsoft OAuth Console & Per-Client Scoping**:
+  - Authenticate operators via identity-only Microsoft OAuth (`SaveTokens = false`, default `consumers` tenant, configurable `MicrosoftAuth:AllowedUsers` email/username whitelist, hardened `SameSite=Lax` correlation cookie, and `OnRemoteFailure` handling).
+  - Provide the "Refined Console" Razor Pages UI (`/`, `/clients`, `/oauth/authorize`, `/auth/access-denied`) with light/dark theme toggle, Lod Softworks branding, configured mailboxes overview, and per-client **tool** + **mailbox** checkboxes.
+  - Enforce per-client `AllowedTools` and `AllowedMailboxes` across `tools/list`, `tools/call`, and `list_mailboxes`.
+- **Protocol Standardization & Safe Deletions**: Connect to email backends via IMAP (retrieval, folder listing, moving, trashing, archiving) and SMTP (outgoing email delivery), ensuring item trashing moves messages to the designated Trash folder rather than permanently expunging them.
+- **Secure Secrets Management**: Zero hardcoded credentials; sensitive settings are loaded from Azure Key Vault via `DefaultAzureCredential` / Managed Identity.
+- **Lod Softworks Compliance**: Strict adherence to Lod Softworks `.agents/skills/dotnet/guidelines.md` (file-scoped namespaces, `record class` models, primary constructors, explicit types over `var`, `new()`, no `Async` suffix on custom async methods, solution file at root, source under `src/`, tests under `test/`).
 
 ## Non-Goals (Out of Scope for Initial Version)
 
 - Direct POP3 protocol support (IMAP is strictly preferred).
-- Complex offline local message caching / database persistence (the service acts as a stateless gateway to the mail server).
-- Direct end-user client UI (web client or desktop UI); this is an MCP protocol gateway.
+- Complex offline local message caching / database persistence (EF Core).
+- End-user webmail client UI (the Razor Pages UI is strictly for OAuth consent, server info, and client permission management).
 - Permanent hard-delete / expunge operations via agent tools.
+- Unattended `client_credentials` grants for dynamically registered clients.
+- Direct HTTP binary download endpoints outside MCP (attachment retrieval uses the `download_attachment` MCP tool).
 
 ---
 
@@ -31,15 +41,23 @@ The service connects to email providers via **IMAP/SMTP** (using MailKit/MimeKit
 flowchart TD
     subgraph Clients["Clients"]
         Agent["AI Agents (MCP Client)"]
+        Operator["Authorized Operator (Browser)"]
     end
 
     subgraph Service["Lod.EmailManagement.Mcp (ASP.NET Core)"]
+        subgraph Auth["OAuth 2.1 & Console Layer"]
+            OAuthEndpoints["OAuth Endpoints (/.well-known/*, /oauth/register, /oauth/token, /oauth/revoke)"]
+            RazorUI["Refined Console UI (/, /clients, /oauth/authorize, /auth/*)"]
+            DataProtection["Data Protection Stores (Signing Key, Clients, Refresh Tokens)"]
+        end
+
         subgraph Surface["MCP Surface"]
-            MCPEndpoint["MCP Endpoints (/mcp, /mcp/sse, /mcp/messages)"]
+            MCPEndpoint["MCP Endpoint (/mcp, JWT Bearer + RFC 9728)"]
+            AuthFilter["ToolAuthorizationFilter (AllowedTools + AllowedMailboxes)"]
         end
 
         subgraph Core["Core Application Layer"]
-            ToolDispatcher["MCP Tool Dispatcher"]
+            ToolDispatcher["EmailMcpTools"]
             MailboxService["IMailboxService"]
         end
 
@@ -52,11 +70,18 @@ flowchart TD
 
     subgraph External["External Services"]
         AKV["Azure Key Vault"]
+        Msft["Microsoft OAuth"]
         MailServer["IMAP / SMTP Mail Server"]
     end
 
-    Agent -->|HTTP / SSE / JSON-RPC| MCPEndpoint
-    MCPEndpoint --> ToolDispatcher
+    Operator -->|Microsoft OAuth + Consent| RazorUI
+    RazorUI --> Msft
+    RazorUI --> DataProtection
+    Agent -->|DCR + PKCE + Token| OAuthEndpoints
+    OAuthEndpoints --> DataProtection
+    Agent -->|Streamable HTTP + Bearer JWT| MCPEndpoint
+    MCPEndpoint --> AuthFilter
+    AuthFilter --> ToolDispatcher
     ToolDispatcher --> MailboxService
     MailboxService --> ImapAdapter
     MailboxService --> SmtpAdapter
@@ -68,22 +93,38 @@ flowchart TD
 
 ### Component Breakdown
 
-1. **Host & Web Layer (`src/Lod.EmailManagement.Mcp`)**:
-   - ASP.NET Core application running on .NET LTS.
-   - Streamable HTTP, SSE, and JSON-RPC 2.0 message handler for MCP clients.
-2. **MCP Integration Layer**:
-   - Implements the Model Context Protocol specification powered by the official `ModelContextProtocol.AspNetCore` SDK.
-   - Discovers and exposes tools via `[McpServerToolType]` and `[McpServerTool]` (`EmailMcpTools`).
-   - Supports Streamable HTTP / SSE transport via `app.MapMcp("/mcp")` and `/mcp/sse` protected by API key authentication.
-3. **Domain & Services Layer**:
-   - `IMailboxService`: Core orchestration interface handling mailbox, folder, and item operations.
-   - High-level business logic for folder resolution (e.g. resolving special folders like `Trash`, `Inbox`, `Sent`).
-4. **Email Infrastructure Layer**:
-   - `ImapClientPool` / `IImapClientFactory`: Manages authenticated MailKit `ImapClient` instances.
-   - Translates domain requests into IMAP commands (`Fetch`, `MoveTo`, `Search`).
-5. **Configuration & Secrets Layer**:
-   - Azure Key Vault integration via `Azure.Security.KeyVault.Secrets` and `Azure.Identity`.
-   - Secret naming conventions: `Mailboxes--{MailboxId}--Host`, `Mailboxes--{MailboxId}--Password`, etc.
+1. **Configuration & Infrastructure (`src/Lod.EmailManagement.Mcp/Configuration/`)**:
+   - `AzureKeyVaultExtensions.AddAzureKeyVault` loads Key Vault secrets via `DefaultAzureCredential` from `AzureKeyVault:VaultUri` (with fallbacks `AzureKeyVault:Url`, `AzureKeyVault:Uri`, `KeyVault:VaultUri`).
+   - `DataProtectionExtensions.AddConfiguredDataProtection` sets application name `"lod-email-management-mcp"` and persists keys to `DataProtection:KeysPath` when configured.
+   - `ForwardedHeadersConfigurationExtensions.AddConfiguredForwardedHeaders` + `app.UseForwardedHeaders()` handles `X-Forwarded-For` and `X-Forwarded-Proto` from loopback and configured `ForwardedHeaders:TrustedNetworks` CIDRs.
+   - `OAuthRateLimitingExtensions.AddConfiguredOAuthRateLimiting` configures per-IP fixed-window rate limits for `POST /oauth/register` and `POST /oauth/authorize`.
+   - `OAuthServerOptions` is bound via `IOptionsMonitor` and validated at startup (`OAuthServerOptionsValidator`).
+   - `MicrosoftAuthOptions` binds `ClientId`, `ClientSecret`, `Tenant` (default `"consumers"`), `AllowedUsers` (case-insensitive email/username list), and `Scopes`.
+   - `MailboxAccountOptions` binds the global `Mailboxes` array.
+2. **OAuth 2.1 + DCR Server (`src/Lod.EmailManagement.Mcp/OAuth/`)**:
+   - `DataProtectionOAuthSigningKeyProvider` auto-generates a 64-byte HS256 signing key and persists it encrypted (`oauth-signing-key.protected`).
+   - `DataProtectionOAuthClientStore` holds unapproved DCR clients in a bounded, TTL-expiring in-memory buffer and persists approved clients (including `AllowedTools` and `AllowedMailboxes`) encrypted (`oauth-clients.protected`).
+   - `DataProtectionOAuthStore` holds single-use authorization codes in memory, persists SHA-256-hashed rotating refresh tokens encrypted (`oauth-refresh-tokens.protected`), validates `ClientId` and `resource` non-destructively before rotating, and maintains a short in-memory rotation grace window (`OAuth:RefreshTokenRotationGraceSeconds`).
+   - `OAuthClientValidator` validates DCR redirect URIs (`https://` or loopback `http://`, optional `AllowedRedirectHosts`), RFC 8252 loopback port matching, client credential hashes, and `resource` indicators.
+   - `OAuthEndpoints` maps discovery metadata, `POST /oauth/register`, `POST /oauth/token` (supporting omitted `client_id` for public `refresh_token` clients), and `POST /oauth/revoke`, with structured logging that never logs secrets or raw tokens.
+   - `MicrosoftUserWhitelistAuthorizer`, `AllowedMicrosoftUserHandler`, and `ConfigureMicrosoftAccountOptions` authenticate operators via identity-only Microsoft OAuth (`SaveTokens = false`, hardened `SameSite=Lax` correlation cookie, `OnRemoteFailure` redirect to `/`) and enforce `MicrosoftAuth:AllowedUsers` via the `"OwnerPolicy"` authorization policy.
+3. **MCP Auth, Tool & Mailbox Filtering (`src/Lod.EmailManagement.Mcp/Mcp/`)**:
+   - `McpToolCatalog` enumerates registered `McpServerTool` definitions from `McpServerOptions.ToolCollection` and DI.
+   - `ConfigurationMailboxCatalog` enumerates globally configured `Mailboxes` from `IConfiguration`.
+   - `RegisteredClientToolAccessPolicy` checks approved client `AllowedTools`.
+   - `RegisteredClientMailboxAccessPolicy` checks approved client `AllowedMailboxes`.
+   - `ConfigureJwtBearerOptions` (`MapInboundClaims = false`) validates issued HS256 JWTs; `ConfigureMcpAuthenticationOptions` publishes RFC 9728 Protected Resource Metadata.
+   - `ToolAuthorizationFilter` hooks `.WithRequestFilters(...)` with both `AddListToolsFilter` and `AddCallToolFilter` to enforce `IToolAccessPolicy.CanInvokeTool(clientId, toolName)` and (for all tools except `list_mailboxes`) `IMailboxAccessPolicy.CanAccessMailbox(clientId, mailboxId)`.
+4. **Razor Pages Console UI (`src/Lod.EmailManagement.Mcp/Pages/` & `wwwroot/`)**:
+   - `Pages/Shared/_Layout.cshtml` implements the "Refined Console" dashboard shell (sidebar with `Server Info` and `Clients` when signed in, minimal topbar when anonymous, Lod Softworks branding and cache-busted favicons, light/dark theme toggle, Microsoft sign-in/sign-out, and privacy/terms footer links).
+   - `Pages/Index.cshtml` (`[AllowAnonymous]`) renders a minimal unauthenticated landing card (approved client count + Microsoft sign-in) for anonymous visitors, and the **Server Info** screen (endpoints, **Configured Mailboxes** status card, registered tools, and recent clients) for whitelisted users.
+   - `Pages/Clients.cshtml` (`[Authorize(Policy = "OwnerPolicy")]`) lists approved and pending DCR clients with well-known client icons (`WellKnownClientIconResolver` + `Pages/Shared/_ClientIcon.cshtml`), lets authorized users update per-client **mailboxes** and **MCP tools** immediately, and supports deleting registrations while revoking active tokens.
+   - `Pages/Auth/AccessDenied.cshtml` (`[AllowAnonymous]`) handles non-whitelisted Microsoft accounts (`you-shall-not-pass.jpg`) and unconfigured `MicrosoftAuth` states.
+   - `Pages/OAuth/Authorize.cshtml` (`[Authorize(Policy = "OwnerPolicy")]`) renders the antiforgery-protected consent, mailbox-assignment, and tool-assignment UI (`/oauth/authorize`) with `Cache-Control: no-cache, no-store`, `X-Frame-Options: DENY`, and `Content-Security-Policy: frame-ancestors 'none'`.
+5. **Email Domain & Infrastructure Layer (`src/Lod.EmailManagement.Mcp/Services/`)**:
+   - `EmailMcpTools` exposes 14 explicitly named MCP tools and filters `list_mailboxes` via `IMailboxAccessPolicy`.
+   - `IMailboxService` / `ImapMailboxService`, `ImapClientFactory`, and `SmtpClientFactory` manage MailKit IMAP/SMTP operations.
+6. **Health Checks**: Standard ASP.NET Core health checks mapped via `app.MapHealthChecks("/health").AllowAnonymous()`.
 
 ---
 
@@ -93,71 +134,44 @@ flowchart TD
 
 - **List Mailboxes**:
   - MCP Tool: `list_mailboxes`
-  - Returns: Array of configured mailbox profiles (id, display name, email address, incoming server type).
+  - Returns: Array of configured mailbox profiles (`id`, `displayName`, `emailAddress`, `isActive`) filtered to the calling client's `AllowedMailboxes`.
 
 ### 2. Folder Operations
 
 - **List Mailbox Folders**:
-  - MCP Tool: `list_folders(mailbox_id)`
-  - Returns: Folder tree hierarchy with metadata (id, name, path, attributes like `\\Inbox`, `\\Trash`, `\\Sent`, unread count, total item count).
+  - MCP Tool: `list_folders(mailboxId)`
+  - Returns: Folder tree hierarchy with metadata (`id`, `name`, `fullPath`, `specialRole`, `unreadCount`, `totalCount`).
 - **Create Folder / Directory**:
-  - MCP Tool: `create_folder(mailbox_id, folder_name, parent_folder_id?)`
-  - Behavior: Creates a new folder or directory under the designated parent folder, or at the root personal namespace level if no parent folder is specified.
-  - Returns: `OperationResult` indicating success or failure.
+  - MCP Tool: `create_folder(mailboxId, folderName, parentFolderId?)`
+  - Behavior: Creates a new folder under the designated parent folder, or at the root personal namespace level if omitted.
+  - Returns: `OperationResult`.
 
 ### 3. Folder Item Operations
 
 - **List Folder Items**:
-  - MCP Tool: `list_folder_items(mailbox_id, folder_id, limit, offset, unread_only)`
-  - Returns: Paginated list of message headers / summary items (item id, subject, sender, recipients, date received, size, read/flagged status).
+  - MCP Tool: `list_folder_items(mailboxId, folderId, limit, offset, unreadOnly)`
+  - Returns: Paginated list of `EmailSummary` items.
 - **Get Item (Full Message)**:
-  - MCP Tool: `get_item(mailbox_id, folder_id, item_id, include_body_html)`
-  - Returns: Full email representation:
-    - Headers (Subject, From, To, Cc, Bcc, Reply-To, Date, Message-ID)
-    - Body (Plain text body, optional HTML body, snippet)
-    - Attachment metadata (filename, content type, size, content id)
-    - Flags (Seen, Flagged, Answered)
+  - MCP Tool: `get_item(mailboxId, folderId, itemId, includeBodyHtml)`
+  - Returns: `EmailDetail` with headers, text/HTML body, flags, and attachment metadata.
 - **Download Attachment**:
-  - MCP Tool: `download_attachment(mailbox_id, folder_id, item_id, attachment_id)`
-  - HTTP Endpoint: `GET /api/attachments/download?mailboxId={id}&folderId={folder}&itemId={uid}&attachmentId={attId}` (authenticated)
-  - Behavior: Resolves the attachment by identifier (zero-based index, `ContentId`, or file name) and decodes its payload.
-  - Returns: `EmailAttachmentContent` with base64 encoded payload for MCP tool calls, or streamed binary file download over HTTP.
+  - MCP Tool: `download_attachment(mailboxId, folderId, itemId, attachmentId)`
+  - Behavior: Resolves the attachment by zero-based index, `ContentId`, or file name and returns `EmailAttachmentContent` with base64-encoded payload.
 
 ### 4. Item Mutations
 
-- **Move Item**:
-  - MCP Tool: `move_item(mailbox_id, source_folder_id, target_folder_id, item_id)`
-  - Behavior: Relocates message to the target folder using IMAP `MOVE` (or copy + delete flag + expunge fallback).
-- **Trash Item**:
-  - MCP Tool: `trash_item(mailbox_id, folder_id, item_id)`
-  - Behavior:
-    - Locates the mailbox's designated Trash folder based on IMAP folder attributes (`SpecialFolder.Trash` / `FolderAttributes.Trash`).
-    - If already in Trash, returns a friendly error or no-op (cannot trash an item already in trash).
-    - Moves the item to the Trash folder internally.
-- **Archive Item**:
-  - MCP Tool: `archive_item(mailbox_id, folder_id, item_id)`
-  - Behavior:
-    - Locates the mailbox's designated Archive folder based on IMAP folder attributes (`SpecialFolder.Archive` / `FolderAttributes.Archive`).
-    - If already in Archive, returns a friendly error or no-op (cannot archive an item already in archive).
-    - Moves the item to the Archive folder internally.
-- **Mark Item Read / Unread**:
-  - MCP Tools: `mark_item_read(mailbox_id, folder_id, item_id)`, `mark_item_unread(mailbox_id, folder_id, item_id)`
-  - Behavior: Adds or removes the IMAP `\Seen` message flag on the specified item.
-  - Returns: `OperationResult` indicating success or failure.
-- **Mark Item Flagged / Unflagged**:
-  - MCP Tools: `mark_item_flagged(mailbox_id, folder_id, item_id)`, `mark_item_unflagged(mailbox_id, folder_id, item_id)`
-  - Behavior: Adds or removes the IMAP `\Flagged` message flag on the specified item.
-  - Returns: `OperationResult` indicating success or failure.
+- **Move Item**: `move_item(mailboxId, sourceFolderId, targetFolderId, itemId)`
+- **Trash Item**: `trash_item(mailboxId, folderId, itemId)` — moves the message to the mailbox's designated Trash folder (`SpecialFolder.Trash`).
+- **Archive Item**: `archive_item(mailboxId, folderId, itemId)` — moves the message to the mailbox's designated Archive folder (`SpecialFolder.Archive`).
+- **Mark Item Read / Unread**: `mark_item_read(mailboxId, folderId, itemId)`, `mark_item_unread(mailboxId, folderId, itemId)`
+- **Mark Item Flagged / Unflagged**: `mark_item_flagged(mailboxId, folderId, itemId)`, `mark_item_unflagged(mailboxId, folderId, itemId)`
 
 ### 5. Send Operations
 
 - **Send Email**:
-  - MCP Tool: `send_email(mailbox_id, to, subject, body_text, body_html?, cc?, bcc?)`
-  - **Feature Flag Control**: Regulated by the `EmailSending:Enabled` configuration flag (default: `false`).
-    - When `false`: Attempting to send throws `System.InvalidOperationException` ("Email sending is disabled by configuration.") which causes the MCP server to return a tool execution error (`isError: true`) and logs a warning.
-    - When `true`: Composes a MIME email (`MimeMessage`) with headers, plain text, optional HTML body, and recipient addresses (`To`, `Cc`, `Bcc`), connects to the mailbox's SMTP server via MailKit (`ISmtpClient`), transmits the message, and returns an `OperationResult`.
-  - **Validation**: Ensures at least one recipient address is specified, recipient addresses are valid email formats, and body content (plain text or HTML) is present.
-  - **Returns**: `OperationResult` indicating success or failure.
+  - MCP Tool: `send_email(mailboxId, to, subject, bodyText, bodyHtml?, cc?, bcc?)`
+  - **Access Control**: Governed by per-client `send_email` tool permission and per-client `AllowedMailboxes` assignment (no global `EmailSending:Enabled` toggle).
+  - **Validation & Delivery**: Validates non-empty recipients, valid email formats, and non-empty body (`bodyText` or `bodyHtml`), then sends via MailKit `ISmtpClient` and returns `OperationResult`.
 
 ---
 
@@ -165,142 +179,52 @@ flowchart TD
 
 ### Key Vault Organization
 
-The application optionally resolves an Azure Key Vault URI configured via `AzureKeyVault:VaultUri` or `KeyVault:VaultUri` in configuration (or environment variables `AzureKeyVault__VaultUri` / `KeyVault__VaultUri`). When configured with a valid absolute URI, secrets are loaded into application configuration using `DefaultAzureCredential`. In local development without a vault, leaving this setting empty falls back to User Secrets or `appsettings.json`.
+The application optionally resolves an Azure Key Vault URI configured via `AzureKeyVault:VaultUri` (with fallbacks `AzureKeyVault:Url`, `AzureKeyVault:Uri`, and `KeyVault:VaultUri`). When configured with a valid absolute URI, secrets are loaded into application configuration using `DefaultAzureCredential`. In local development without a vault, leaving this setting empty falls back to User Secrets or `appsettings.json`.
 
 Sensitive settings stored in Key Vault:
 
 | Secret Name Pattern | Purpose |
 |---------------------|---------|
 | `Passwords--{id}` | Dedicated email password mapped to the mailbox `Id` |
-| `ApiKeys` | JSON array (`["key1","key2"]`) or comma-separated authorized client API keys |
-| `ApiKeys--{index}` | Individual indexed authorized client API key |
-| `EmailSending--Enabled` | Global safety flag (`true`/`false`) controlling whether outgoing email delivery is enabled |
-| `Mailboxes--{id}--ImapHost` | IMAP server hostname (e.g. `imap.domain.com`) |
-| `Mailboxes--{id}--ImapPort` | IMAP port (e.g. `993`) |
-| `Mailboxes--{id}--ImapSsl` | SSL/TLS mode (`Auto`, `SslOnConnect`, `StartTls`) |
-| `Mailboxes--{id}--ImapUserName` | Optional login username for IMAP (defaults to `EmailAddress`) |
-| `Mailboxes--{id}--SmtpHost` | SMTP server hostname (e.g. `smtp.domain.com`) |
-| `Mailboxes--{id}--SmtpPort` | SMTP port (e.g. `587`) |
-| `Mailboxes--{id}--SmtpSsl` | SMTP SSL/TLS mode (`true`, `Auto`, `SslOnConnect`, `StartTls`) |
-| `Mailboxes--{id}--SmtpUserName` | Optional login username for SMTP (defaults to `ImapUserName` or `EmailAddress`) |
+| `MicrosoftAuth--ClientId` | Microsoft App Registration client ID |
+| `MicrosoftAuth--ClientSecret` | Microsoft App Registration client secret |
+| `MicrosoftAuth--AllowedUsers--{index}` | Whitelisted Microsoft account email/username permitted to access the console and approve clients |
+| `Mailboxes--{index}--ImapHost` | Optional IMAP server hostname override |
+| `Mailboxes--{index}--SmtpHost` | Optional SMTP server hostname override |
 
-In local development and non-vault environments, passwords can be declared in a dedicated `"Passwords"` section mapped by mailbox ID:
-
-```json
-{
-  "Passwords": {
-    "personal": "asdfasdf",
-    "work": "woah"
-  }
-}
-```
-
-### Client-Facing Authentication
-
-All MCP endpoints (`/mcp`, `/mcp/sse`, `/mcp/messages`) enforce API key authentication:
-
-- **Supported Token Passing Mechanisms**:
-  - `X-API-Key: <token>` header.
-  - `Authorization: Bearer <token>` or `Authorization: ApiKey <token>` header.
-  - `?apiKey=<token>` or `?api_key=<token>` query string (vital for browser/client `EventSource` connections unable to send custom headers).
-- **Validation & Performance**:
-  - Valid keys are fetched from Azure Key Vault (`ApiKeys` / `ApiKeys--{index}`) and cached locally in memory (`IMemoryCache`) with sliding expiration.
-  - Constant-time string matching via `CryptographicOperations.FixedTimeEquals` prevents timing analysis attacks.
-
-Authentication to Azure Key Vault is handled transparently by `DefaultAzureCredential`, supporting local developer logins (`az login`, Visual Studio, Azure CLI) and production Managed Identities.
+In local development and non-vault environments, passwords can be declared in `"Passwords"` mapped by mailbox ID via User Secrets or `appsettings.Development.json`.
 
 ---
 
 ## Data Models (C# Records)
 
-In compliance with Lod Softworks standards, all models are declared as `record class`:
+In compliance with Lod Softworks standards, models are declared as `record class`:
 
-```csharp
-namespace Lod.EmailManagement.Mcp.Models;
-
-public record class MailboxSummary(
-    string Id,
-    string DisplayName,
-    string EmailAddress,
-    bool IsActive);
-
-public record class MailboxFolder(
-    string Id,
-    string Name,
-    string FullPath,
-    string? SpecialRole,
-    int TotalCount,
-    int UnreadCount,
-    IReadOnlyList<MailboxFolder> Children);
-
-public record class EmailSummary(
-    string Id,
-    string Subject,
-    EmailAddress From,
-    IReadOnlyList<EmailAddress> To,
-    DateTimeOffset Date,
-    bool IsRead,
-    bool IsFlagged,
-    long SizeInBytes);
-
-public record class EmailDetail(
-    string Id,
-    string Subject,
-    EmailAddress From,
-    IReadOnlyList<EmailAddress> To,
-    IReadOnlyList<EmailAddress> Cc,
-    IReadOnlyList<EmailAddress> Bcc,
-    DateTimeOffset Date,
-    string TextBody,
-    string? HtmlBody,
-    bool IsRead,
-    bool IsFlagged,
-    IReadOnlyList<EmailAttachmentMetadata> Attachments);
-
-public record class EmailAddress(
-    string Address,
-    string? Name);
-
-public record class EmailAttachmentMetadata(
-    string Id,
-    string FileName,
-    string ContentType,
-    long SizeInBytes);
-
-public record class EmailAttachmentContent(
-    string Id,
-    string FileName,
-    string ContentType,
-    long SizeInBytes,
-    string ContentBase64);
-
-public record class OperationResult(
-    bool Success,
-    string Message);
-```
+- Email & Mailbox Models (`src/Lod.EmailManagement.Mcp/Models/`): `MailboxSummary`, `MailboxFolder`, `EmailSummary`, `EmailDetail`, `EmailAddress`, `EmailAttachmentMetadata`, `EmailAttachmentContent`, `OperationResult`, `SendEmailRequest`.
+- OAuth & MCP Models (`OAuth/OAuthModels.cs`, `Mcp/McpToolDescriptor.cs`): `OAuthAuthorizationServerMetadata`, `RegisteredOAuthClient` (with `AllowedTools` and `AllowedMailboxes`), `PendingOAuthClient`, `ClientRegistrationRequest`, `ClientRegistrationResponse`, `AuthorizationCodeRecord`, `RefreshTokenRecord`, `RefreshTokenRotationResult`, `OAuthTokenResponse`, `OAuthErrorResponse`, `McpToolDescriptor`.
 
 ---
 
 ## Non-Functional Requirements
 
-- **Reliability & Connection Management**: IMAP connections are stateful. The service must manage connections efficiently, handling disconnects, timeouts, and reconnects gracefully without leaking sockets.
+- **Reliability & Connection Management**: IMAP connections are stateful and managed cleanly via `IImapClientFactory` / `ISmtpClientFactory`.
 - **Security**:
-  - No secret values or raw passwords appear in logs or API responses.
-  - Path traversal and folder injection prevention on folder paths.
-  - HTML content sanitization when serving message preview bodies to agents to avoid prompt-injection or script-execution vectors.
+  - Zero secret values, raw passwords, OAuth client secrets, or raw tokens appear in logs or UI responses.
+  - Microsoft OAuth uses identity-only flow (`SaveTokens = false`), `SameSite=Lax` correlation cookies, and `AllowedUsers` whitelisting.
+  - Antiforgery-protected Razor Pages emit `Cache-Control: no-cache, no-store` and `Pragma: no-cache`; `/oauth/authorize` additionally emits `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`.
 - **Performance**:
-  - Paginated fetching (`limit`, `offset`) to prevent memory exhaustion when reading folders with thousands of emails.
-  - Fetch only envelope/header metadata when listing folder items; fetch body parts on demand via `get_item`.
+  - Paginated fetching (`limit`, `offset`) to prevent memory exhaustion on large folders.
+  - Envelope/header metadata only on `list_folder_items`; full bodies fetched on demand via `get_item`.
 - **Testing**:
-  - Unit tests with mock IMAP services.
-  - Integration test suite testing against a local mock/containerized IMAP server (e.g. GreenMail).
+  - Unit tests covering IMAP/SMTP services, Data Protection extensions/stores, OAuth client validation, PKCE, Microsoft Auth options & multi-user whitelist, per-client tool & mailbox policies, and client icon resolution.
+  - End-to-end `WebApplicationFactory<Program>` integration tests covering RFC 9728/8414 discovery, DCR, multi-user Microsoft consent, PKCE token exchange, refresh token rotation + grace window + persistence across restarts, rate limiting, per-client tool & mailbox enforcement over MCP, and the Razor Pages console.
 
 ---
 
 ## Agent Guidance & Conventions
 
-- Solution file lives at repository root (`Lod.EmailManagement.slnx`); project source directories live under `src/` and test directories live under `test/` (e.g. `src/Lod.EmailManagement.Mcp/Lod.EmailManagement.Mcp.csproj` and `test/Lod.EmailManagement.Mcp.Tests/Lod.EmailManagement.Mcp.Tests.csproj`).
+- Solution file lives at repository root (`Lod.EmailManagement.slnx`); project source directories live under `src/` and test directories live under `test/` (`src/Lod.EmailManagement.Mcp/Lod.EmailManagement.Mcp.csproj` and `test/Lod.EmailManagement.Mcp.Tests/Lod.EmailManagement.Mcp.Tests.csproj`).
 - Project namespace: `Lod.EmailManagement.Mcp`.
-- Latest LTS .NET with `<LangVersion>latest</LangVersion>`.
-- Methods are named without the `Async` suffix (e.g. `GetItem(...)`, not `GetItemAsync(...)`).
-- Use explicit types, primary constructors, and `new()`.
+- Latest LTS .NET (`.NET 10`) with `<LangVersion>latest</LangVersion>`.
+- Methods are named without the `Async` suffix (e.g., `GetItem(...)`, not `GetItemAsync(...)`).
+- Use explicit types, primary constructors, `record class` models, and `new()`.
