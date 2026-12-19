@@ -1,0 +1,45 @@
+@page "/auth/access-denied"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@using Lod.EmailManagement.Mcp.Configuration
+@inject IOptionsMonitor<MicrosoftAuthOptions> MicrosoftAuthOptions
+@{
+    bool isConfigured = MicrosoftAuthOptions.CurrentValue.IsConfigured;
+    ViewData["Title"] = isConfigured ? "You Shall Not Pass" : "Authentication Not Configured";
+}
+
+<div class="card @(isConfigured ? "mcp-auth-card my-4" : "auth-card")">
+    <div class="card-body text-center">
+        <span class="auth-icon @(isConfigured ? "is-danger" : string.Empty)">
+            <i class="bi bi-shield-lock" aria-hidden="true"></i>
+        </span>
+        <h1 class="h4 mb-2">@(isConfigured ? "You Shall Not Pass" : "Microsoft OAuth Not Configured")</h1>
+        @if (isConfigured)
+        {
+            <div class="mcp-denied-hero mb-4">
+                <img src="~/images/you-shall-not-pass.jpg"
+                     alt="Silhouette of Gandalf standing against the Balrog on the bridge"
+                     class="mcp-denied-illustration"
+                     asp-append-version="true" />
+            </div>
+            <p class="mb-2 fw-medium">
+                You're not on the list.
+            </p>
+            <p class="text-muted small mb-4">
+                Only whitelisted Microsoft accounts (<code>MicrosoftAuth:AllowedUsers</code>) may cross this bridge. Try signing in with an authorized account.
+            </p>
+            <div class="d-flex justify-content-center gap-2 flex-wrap">
+                <a href="~/" class="btn">Return Home</a>
+                <a href="~/auth/login" class="btn btn-primary">
+                    <i class="bi bi-microsoft me-1" aria-hidden="true"></i>Try Another Account
+                </a>
+            </div>
+        }
+        else
+        {
+            <p class="text-muted small mb-4">
+                Microsoft OAuth owner authentication (<code>MicrosoftAuth:ClientId</code> and <code>MicrosoftAuth:ClientSecret</code>) is not configured on this server.
+            </p>
+            <a href="~/" class="btn">Return Home</a>
+        }
+    </div>
+</div>
