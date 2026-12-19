@@ -1,6 +1,10 @@
+using System.Security.Claims;
 using FluentAssertions;
+using Lod.EmailManagement.Mcp.Mcp;
 using Lod.EmailManagement.Mcp.Models;
+using Lod.EmailManagement.Mcp.OAuth;
 using Lod.EmailManagement.Mcp.Services;
+using Microsoft.AspNetCore.Http;
 using Moq;
 
 namespace Lod.EmailManagement.Mcp.Tests;
@@ -26,6 +30,56 @@ public class EmailMcpToolsTests
         IReadOnlyList<MailboxSummary> result = await _tools.ListMailboxes();
 
         result.Should().BeEquivalentTo(expected);
+    }
+
+    [Fact]
+    public async Task ListMailboxesFiltersByClientAllowedMailboxesWhenPolicyIsProvided()
+    {
+        List<MailboxSummary> allMailboxes =
+        [
+            new("personal", "Personal", "personal@example.com", true),
+            new("work", "Work", "work@example.com", true)
+        ];
+        _mailboxServiceMock.Setup(s => s.ListMailboxes(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(allMailboxes);
+
+        Mock<IMailboxAccessPolicy> mailboxAccessPolicyMock = new();
+        mailboxAccessPolicyMock.Setup(p => p.CanAccessMailbox("mcp_client_1", "personal")).Returns(false);
+        mailboxAccessPolicyMock.Setup(p => p.CanAccessMailbox("mcp_client_1", "work")).Returns(true);
+
+        DefaultHttpContext httpContext = new()
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(OAuthConstants.Claims.ClientId, "mcp_client_1")],
+                "Bearer"))
+        };
+        HttpContextAccessor httpContextAccessor = new() { HttpContext = httpContext };
+
+        EmailMcpTools scopedTools = new(_mailboxServiceMock.Object, mailboxAccessPolicyMock.Object, httpContextAccessor);
+
+        IReadOnlyList<MailboxSummary> result = await scopedTools.ListMailboxes();
+
+        result.Should().ContainSingle().Which.Id.Should().Be("work");
+    }
+
+    [Fact]
+    public async Task ListMailboxesReturnsEmptyWhenClientClaimIsMissingAndPolicyIsProvided()
+    {
+        List<MailboxSummary> allMailboxes =
+        [
+            new("personal", "Personal", "personal@example.com", true)
+        ];
+        _mailboxServiceMock.Setup(s => s.ListMailboxes(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(allMailboxes);
+
+        Mock<IMailboxAccessPolicy> mailboxAccessPolicyMock = new();
+        mailboxAccessPolicyMock.Setup(p => p.CanAccessMailbox(null, "personal")).Returns(false);
+
+        EmailMcpTools scopedTools = new(_mailboxServiceMock.Object, mailboxAccessPolicyMock.Object, new HttpContextAccessor());
+
+        IReadOnlyList<MailboxSummary> result = await scopedTools.ListMailboxes();
+
+        result.Should().BeEmpty();
     }
 
     [Fact]
