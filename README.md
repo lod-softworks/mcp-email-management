@@ -21,6 +21,10 @@ An ASP.NET Core (`.NET 10`) service providing a [Model Context Protocol (MCP)](h
   - `AddConfiguredDataProtection("lod-email-management-mcp")` with optional `DataProtection:KeysPath` file-system persistence for the HS256 JWT signing key (`oauth-signing-key.protected`), approved OAuth clients (`oauth-clients.protected`), and SHA-256-hashed refresh tokens (`oauth-refresh-tokens.protected`).
   - `AddConfiguredForwardedHeaders()` + `UseForwardedHeaders()` trusting loopback and explicitly configured `ForwardedHeaders:TrustedNetworks` CIDRs.
   - Standard ASP.NET Core health checks mapped at `/health`.
+- **Logging & Configurable Audit Database**:
+  - Structured standard .NET logging (`ILogger`) across startup, MailKit IMAP/SMTP factories and services, OAuth persistence, and MCP request filters.
+  - Configurable ASP.NET Core HTTP logging (`HttpLogging`) logging method, path, status, duration, and safe headers while excluding query strings, bodies, and credential headers (with `/health` and static files excluded by default).
+  - Optional SQLite EF Core audit logging (`AuditLogging`) for MCP tool calls and console UI access, with automatic parent directory creation before migration, optional sanitized tool-argument capture (email bodies and secrets redacted), and a read-only `/audit` viewer page in the sidebar.
 
 ---
 
@@ -86,6 +90,36 @@ Global mailbox accounts are defined under `Mailboxes` in `appsettings.json` (or 
 - `AzureKeyVault:VaultUri`: Azure Key Vault URI (e.g., `https://<your-vault>.vault.azure.net/`). Leaving it blank skips Key Vault initialization in local development.
 - `DataProtection:KeysPath`: Persistent directory path for ASP.NET Core Data Protection keys and encrypted OAuth state (`oauth-signing-key.protected`, `oauth-clients.protected`, `oauth-refresh-tokens.protected`).
 - `ForwardedHeaders:TrustedNetworks`: List of reverse proxy CIDR ranges (e.g., `["172.22.0.0/16"]`). When empty, only loopback is trusted.
+
+### HTTP Logging (`HttpLogging`)
+
+ASP.NET Core HTTP request/response logging is enabled by default via `Microsoft.AspNetCore.HttpLogging.HttpLoggingMiddleware`:
+
+- `HttpLogging:Enabled`: Enable/disable HTTP logging middleware (default `true`).
+- `HttpLogging:CombineLogs`: Emit request and response as a single combined log entry (default `true`).
+- `HttpLogging:ExcludeHealthCheck`: Suppress `/health` logs (default `true`).
+- `HttpLogging:ExcludeStaticFiles`: Suppress `/css/*`, `/images/*`, and `/favicon.ico` logs (default `true`).
+- `HttpLogging:AllowedRequestHeaders` / `HttpLogging:AllowedResponseHeaders`: Optional extra headers to log. Sensitive headers (`Authorization`, `Cookie`, `Set-Cookie`, `X-API-Key`, `Proxy-Authorization`), query strings, and request/response bodies are always excluded.
+
+### Audit Logging Database (`AuditLogging`)
+
+Tool call and console UI access audit logging to SQLite (via Entity Framework Core) is opt-in:
+
+```json
+"AuditLogging": {
+  "Enabled": true,
+  "ConnectionString": "Data Source=/data/audit/email-mcp-audit.db",
+  "LogToolCalls": true,
+  "LogUiAccess": true,
+  "IncludeToolArguments": false,
+  "AutoMigrate": true
+}
+```
+
+- Falls back to `ConnectionStrings:AuditLog` if `AuditLogging:ConnectionString` is blank.
+- Automatically creates the database file's parent directory before opening SQLite or applying EF Core migrations (`AutoMigrate`).
+- When `IncludeToolArguments` is `true`, sensitive fields (`bodyText`, `bodyHtml`, `body`, `password`, `secret`, `token`, `contentBase64`, etc.) are replaced with `[REDACTED]`.
+- View recorded entries on the authenticated read-only **`/audit`** page in the console sidebar.
 
 Store secrets in Azure Key Vault using `--` as the configuration hierarchy separator:
 

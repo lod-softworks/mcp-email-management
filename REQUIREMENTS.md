@@ -21,13 +21,14 @@ The service connects to global email accounts via **IMAP/SMTP** (MailKit/MimeKit
   - Provide the "Refined Console" Razor Pages UI (`/`, `/clients`, `/oauth/authorize`, `/auth/access-denied`) with light/dark theme toggle, Lod Softworks branding, configured mailboxes overview, and per-client **tool** + **mailbox** checkboxes.
   - Enforce per-client `AllowedTools` and `AllowedMailboxes` across `tools/list`, `tools/call`, and `list_mailboxes`.
 - **Protocol Standardization & Safe Deletions**: Connect to email backends via IMAP (retrieval, folder listing, moving, trashing, archiving) and SMTP (outgoing email delivery), ensuring item trashing moves messages to the designated Trash folder rather than permanently expunging them.
+- **Observability & Configurable Audit Logging**: Provide structured standard .NET logging across startup, email, OAuth, and MCP services; configurable ASP.NET Core HTTP logging (`HttpLogging`) that excludes query strings, bodies, and credential headers; optional SQLite EF Core audit logging (`AuditLogging`, creating missing DB directories automatically before migration) for MCP tool calls and UI access; and a read-only `/audit` viewer page in the Refined Console sidebar.
 - **Secure Secrets Management**: Zero hardcoded credentials; sensitive settings are loaded from Azure Key Vault via `DefaultAzureCredential` / Managed Identity.
 - **Lod Softworks Compliance**: Strict adherence to Lod Softworks `.agents/skills/dotnet/guidelines.md` (file-scoped namespaces, `record class` models, primary constructors, explicit types over `var`, `new()`, no `Async` suffix on custom async methods, solution file at root, source under `src/`, tests under `test/`).
 
 ## Non-Goals (Out of Scope for Initial Version)
 
 - Direct POP3 protocol support (IMAP is strictly preferred).
-- Complex offline local message caching / database persistence (EF Core).
+- Complex offline local message caching (EF Core is used strictly for optional tool and UI audit logging).
 - End-user webmail client UI (the Razor Pages UI is strictly for OAuth consent, server info, and client permission management).
 - Permanent hard-delete / expunge operations via agent tools.
 - Unattended `client_credentials` grants for dynamically registered clients.
@@ -98,6 +99,8 @@ flowchart TD
    - `DataProtectionExtensions.AddConfiguredDataProtection` sets application name `"lod-email-management-mcp"` and persists keys to `DataProtection:KeysPath` when configured.
    - `ForwardedHeadersConfigurationExtensions.AddConfiguredForwardedHeaders` + `app.UseForwardedHeaders()` handles `X-Forwarded-For` and `X-Forwarded-Proto` from loopback and configured `ForwardedHeaders:TrustedNetworks` CIDRs.
    - `OAuthRateLimitingExtensions.AddConfiguredOAuthRateLimiting` configures per-IP fixed-window rate limits for `POST /oauth/register` and `POST /oauth/authorize`.
+   - `HttpLoggingSettings` + `HttpLoggingConfigurationExtensions.AddConfiguredHttpLogging` configures ASP.NET Core HTTP logging (safe headers, status, path, and duration only; excludes query strings, bodies, and sensitive headers; suppresses `/health` and static assets via `SensitivePathHttpLoggingInterceptor`).
+   - `AuditLoggingOptions` configures optional SQLite EF Core audit logging (`Enabled`, `ConnectionString` / `ConnectionStrings:AuditLog`, `LogToolCalls`, `LogUiAccess`, `IncludeToolArguments`, `AutoMigrate`).
    - `OAuthServerOptions` is bound via `IOptionsMonitor` and validated at startup (`OAuthServerOptionsValidator`).
    - `MicrosoftAuthOptions` binds `ClientId`, `ClientSecret`, `Tenant` (default `"consumers"`), `AllowedUsers` (case-insensitive email/username list), and `Scopes`.
    - `MailboxAccountOptions` binds the global `Mailboxes` array.
@@ -121,10 +124,18 @@ flowchart TD
    - `Pages/Clients.cshtml` (`[Authorize(Policy = "OwnerPolicy")]`) lists approved and pending DCR clients with well-known client icons (`WellKnownClientIconResolver` + `Pages/Shared/_ClientIcon.cshtml`), lets authorized users update per-client **mailboxes** and **MCP tools** immediately, and supports deleting registrations while revoking active tokens.
    - `Pages/Auth/AccessDenied.cshtml` (`[AllowAnonymous]`) handles non-whitelisted Microsoft accounts (`you-shall-not-pass.jpg`) and unconfigured `MicrosoftAuth` states.
    - `Pages/OAuth/Authorize.cshtml` (`[Authorize(Policy = "OwnerPolicy")]`) renders the antiforgery-protected consent, mailbox-assignment, and tool-assignment UI (`/oauth/authorize`) with `Cache-Control: no-cache, no-store`, `X-Frame-Options: DENY`, and `Content-Security-Policy: frame-ancestors 'none'`.
-5. **Email Domain & Infrastructure Layer (`src/Lod.EmailManagement.Mcp/Services/`)**:
+   - `Pages/Audit.cshtml` (`[Authorize(Policy = "OwnerPolicy")]`) provides a read-only, filterable viewer for recorded `ToolAuditLog` and `UiAuditLog` entries (or a clear status notice when disabled).
+5. **Audit Logging Layer (`src/Lod.EmailManagement.Mcp/Audit/`)**:
+   - `ToolAuditLogEntry` (`[Table("ToolAuditLog")]`) and `UiAuditLogEntry` (`[Table("UiAuditLog")]`) use data annotations exclusively (no `OnModelCreating`) with UTC `DateTime` timestamps and indexes.
+   - `AuditLogDbContext` + EF Core migrations under `Audit/Migrations/` manage the SQLite schema.
+   - `AuditDatabaseInitializer` ensures the SQLite database parent directory exists (skipping `:memory:` connections) before opening the database and optionally running `MigrateAsync`.
+   - `EfCoreAuditLogService` resolves configuration lazily via `IOptionsMonitor`/`IConfiguration`, uses `IDbContextFactory<AuditLogDbContext>`, enforces `LogToolCalls`/`LogUiAccess`, and catches DB write errors so audit failures never disrupt traffic.
+   - `AuditArgumentSanitizer` redacts sensitive keys (`bodyText`, `bodyHtml`, `password`, `token`, `contentBase64`, etc.) when `IncludeToolArguments` is enabled.
+   - `UiAuditLoggingMiddleware` records `GET`/`HEAD` requests to console UI routes.
+6. **Email Domain & Infrastructure Layer (`src/Lod.EmailManagement.Mcp/Services/`)**:
    - `EmailMcpTools` exposes 14 explicitly named MCP tools and filters `list_mailboxes` via `IMailboxAccessPolicy`.
    - `IMailboxService` / `ImapMailboxService`, `ImapClientFactory`, and `SmtpClientFactory` manage MailKit IMAP/SMTP operations.
-6. **Health Checks**: Standard ASP.NET Core health checks mapped via `app.MapHealthChecks("/health").AllowAnonymous()`.
+7. **Health Checks**: Standard ASP.NET Core health checks mapped via `app.MapHealthChecks("/health").AllowAnonymous()`.
 
 ---
 
