@@ -1,3 +1,4 @@
+using Lod.EmailManagement.Mcp.Audit;
 using Lod.EmailManagement.Mcp.Configuration;
 using Lod.EmailManagement.Mcp.Mcp;
 using Lod.EmailManagement.Mcp.OAuth;
@@ -17,6 +18,8 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddAzureKeyVault();
 builder.Services.AddConfiguredDataProtection(builder.Configuration, "lod-email-management-mcp");
 builder.Services.AddConfiguredForwardedHeaders(builder.Configuration);
+builder.Services.AddConfiguredHttpLogging(builder.Configuration);
+builder.Services.AddConfiguredAuditLogging(builder.Configuration);
 builder.Services.AddConfiguredOAuthRateLimiting(builder.Configuration);
 
 builder.Services.AddOptions<OAuthServerOptions>()
@@ -109,6 +112,22 @@ builder.Services.AddMcpServer()
 
 WebApplication app = builder.Build();
 
+await app.InitializeAuditDatabase();
+
+OAuthServerOptions startupOAuth = app.Services.GetRequiredService<IOptionsMonitor<OAuthServerOptions>>().CurrentValue;
+HttpLoggingSettings startupHttpLogging = app.Services.GetRequiredService<IOptionsMonitor<HttpLoggingSettings>>().CurrentValue;
+AuditLoggingOptions startupAuditLogging = app.Services.GetRequiredService<IOptionsMonitor<AuditLoggingOptions>>().CurrentValue;
+IMailboxCatalog startupMailboxCatalog = app.Services.GetRequiredService<IMailboxCatalog>();
+
+app.Logger.LogInformation(
+    "Starting Email Management MCP (Environment={Environment}, Issuer={Issuer}, ResourceUri={ResourceUri}, MailboxCount={MailboxCount}, HttpLoggingEnabled={HttpLoggingEnabled}, AuditLoggingEnabled={AuditLoggingEnabled}).",
+    app.Environment.EnvironmentName,
+    startupOAuth.Issuer,
+    startupOAuth.ResourceUri,
+    startupMailboxCatalog.GetMailboxes().Count,
+    startupHttpLogging.Enabled,
+    startupAuditLogging.Enabled);
+
 app.UseForwardedHeaders();
 
 if (!app.Environment.IsDevelopment())
@@ -116,10 +135,16 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
+if (startupHttpLogging.Enabled)
+{
+    app.UseHttpLogging();
+}
+
 app.UseStaticFiles();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<UiAuditLoggingMiddleware>();
 app.UseAntiforgery();
 
 app.MapRazorPages();
@@ -127,23 +152,84 @@ app.MapOAuthEndpoints();
 app.MapMcp("/mcp").RequireAuthorization();
 app.MapHealthChecks("/health").AllowAnonymous();
 
-app.MapGet(MicrosoftAuthConstants.LoginPath, (string? returnUrl, IOptionsMonitor<MicrosoftAuthOptions> authOptions) =>
+app.MapGet(MicrosoftAuthConstants.LoginPath, async (
+        HttpContext httpContext,
+        string? returnUrl,
+        IOptionsMonitor<MicrosoftAuthOptions> authOptions,
+        IAuditLogService auditLogService,
+        TimeProvider timeProvider,
+        ILoggerFactory loggerFactory) =>
     {
+        ILogger logger = loggerFactory.CreateLogger("MicrosoftAuth");
         if (!authOptions.CurrentValue.IsConfigured)
         {
+            logger.LogWarning("Microsoft login requested while MicrosoftAuth is not configured.");
+            await auditLogService.RecordUiAccess(
+                new UiAuditLogEntry
+                {
+                    TimestampUtc = timeProvider.GetUtcNow().UtcDateTime,
+                    Action = AuditConstants.UiActions.LoginDenied,
+                    Path = httpContext.Request.Path.Value ?? MicrosoftAuthConstants.LoginPath,
+                    HttpMethod = httpContext.Request.Method,
+                    StatusCode = StatusCodes.Status302Found,
+                    Outcome = AuditConstants.Outcomes.Denied,
+                    Detail = "MicrosoftAuth is not configured.",
+                    RemoteIp = httpContext.Connection.RemoteIpAddress?.ToString()
+                },
+                httpContext.RequestAborted);
             return Results.Redirect(MicrosoftAuthConstants.AccessDeniedPath);
         }
 
         string safeReturnUrl = IsSafeLocalReturnUrl(returnUrl) ? returnUrl! : "/";
+        logger.LogInformation("Initiating Microsoft OAuth login challenge (ReturnUrl={ReturnUrl}).", safeReturnUrl);
+        await auditLogService.RecordUiAccess(
+            new UiAuditLogEntry
+            {
+                TimestampUtc = timeProvider.GetUtcNow().UtcDateTime,
+                Action = AuditConstants.UiActions.LoginInitiated,
+                Path = httpContext.Request.Path.Value ?? MicrosoftAuthConstants.LoginPath,
+                HttpMethod = httpContext.Request.Method,
+                StatusCode = StatusCodes.Status302Found,
+                Outcome = AuditConstants.Outcomes.Redirect,
+                Detail = $"Challenged Microsoft OAuth (returnUrl: {safeReturnUrl}).",
+                RemoteIp = httpContext.Connection.RemoteIpAddress?.ToString()
+            },
+            httpContext.RequestAborted);
+
         return Results.Challenge(
             new AuthenticationProperties { RedirectUri = safeReturnUrl },
             [MicrosoftAccountDefaults.AuthenticationScheme]);
     })
     .AllowAnonymous();
 
-app.MapPost(MicrosoftAuthConstants.LogoutPath, async (HttpContext httpContext) =>
+app.MapPost(MicrosoftAuthConstants.LogoutPath, async (
+        HttpContext httpContext,
+        IAuditLogService auditLogService,
+        TimeProvider timeProvider,
+        ILoggerFactory loggerFactory) =>
     {
+        ILogger logger = loggerFactory.CreateLogger("MicrosoftAuth");
+        ClaimsPrincipal? principal = await MicrosoftUserWhitelistAuthorizer.ResolveOwnerPrincipal(httpContext);
+        string? email = MicrosoftUserWhitelistAuthorizer.GetUserEmail(principal);
+
         await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        logger.LogInformation("Signed out Microsoft auth session for '{Email}'.", email ?? "<unknown>");
+
+        await auditLogService.RecordUiAccess(
+            new UiAuditLogEntry
+            {
+                TimestampUtc = timeProvider.GetUtcNow().UtcDateTime,
+                UserEmail = email,
+                Action = AuditConstants.UiActions.Logout,
+                Path = httpContext.Request.Path.Value ?? MicrosoftAuthConstants.LogoutPath,
+                HttpMethod = httpContext.Request.Method,
+                StatusCode = StatusCodes.Status302Found,
+                Outcome = AuditConstants.Outcomes.Allowed,
+                Detail = "Signed out console session.",
+                RemoteIp = httpContext.Connection.RemoteIpAddress?.ToString()
+            },
+            httpContext.RequestAborted);
+
         return Results.Redirect("/");
     })
     .AllowAnonymous();

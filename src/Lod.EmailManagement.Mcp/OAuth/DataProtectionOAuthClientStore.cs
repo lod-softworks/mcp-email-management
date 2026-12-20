@@ -334,6 +334,8 @@ public sealed class DataProtectionOAuthClientStore(
                     };
                 }
             }
+
+            logger.LogInformation("Loaded {ClientCount} persisted approved OAuth client(s).", _approvedClients.Count);
         }
         catch (Exception ex) when (ex is CryptographicException or JsonException or IOException)
         {
@@ -361,5 +363,6 @@ public sealed class DataProtectionOAuthClientStore(
         string tempFilePath = Path.Combine(keysPath, $"{ClientsFileName}.{Guid.NewGuid():N}.tmp");
         File.WriteAllBytes(tempFilePath, protectedBytes);
         File.Move(tempFilePath, filePath, overwrite: true);
+        logger.LogDebug("Persisted {ClientCount} approved OAuth client(s).", _approvedClients.Count);
     }
 }

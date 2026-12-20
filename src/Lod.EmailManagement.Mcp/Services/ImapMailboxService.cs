@@ -98,6 +98,7 @@ public class ImapMailboxService(
             a.EmailAddress,
             a.IsActive)).ToList();
 
+        logger.LogDebug("Listed {MailboxCount} configured mailbox(es).", summaries.Count);
         return Task.FromResult<IReadOnlyList<MailboxSummary>>(summaries);
     }
 
@@ -122,6 +123,7 @@ public class ImapMailboxService(
             }
         }
 
+        logger.LogInformation("Listed {FolderCount} top-level folder(s) for mailbox '{MailboxId}'.", result.Count, mailboxId);
         return result;
     }
 
@@ -181,6 +183,14 @@ public class ImapMailboxService(
                 size));
         }
 
+        logger.LogDebug(
+            "Listed {ItemCount} email summary item(s) from folder '{FolderId}' in mailbox '{MailboxId}' (Limit={Limit}, Offset={Offset}, UnreadOnly={UnreadOnly}).",
+            results.Count,
+            folderId,
+            mailboxId,
+            limit,
+            offset,
+            unreadOnly);
         return results;
     }
 
@@ -246,6 +256,14 @@ public class ImapMailboxService(
         IList<IMessageSummary> summaryList = await folder.FetchAsync([uid], MessageSummaryItems.Flags, cancellationToken);
         bool isRead = summaryList.FirstOrDefault()?.Flags?.HasFlag(MessageFlags.Seen) ?? false;
         bool isFlagged = summaryList.FirstOrDefault()?.Flags?.HasFlag(MessageFlags.Flagged) ?? false;
+
+        logger.LogDebug(
+            "Retrieved email '{ItemId}' from folder '{FolderId}' in mailbox '{MailboxId}' (AttachmentCount={AttachmentCount}, IncludeHtml={IncludeHtml}).",
+            itemId,
+            folderId,
+            mailboxId,
+            attachments.Count,
+            includeBodyHtml);
 
         return new EmailDetail(
             uid.ToString(),
@@ -367,6 +385,15 @@ public class ImapMailboxService(
         byte[] contentBytes = memoryStream.ToArray();
         string contentBase64 = Convert.ToBase64String(contentBytes);
 
+        logger.LogInformation(
+            "Downloaded attachment '{AttachmentId}' ({FileName}, {SizeInBytes} bytes) from message '{ItemId}' in folder '{FolderId}', mailbox '{MailboxId}'.",
+            resolvedId,
+            resolvedFileName,
+            contentBytes.LongLength,
+            itemId,
+            folderId,
+            mailboxId);
+
         return new EmailAttachmentContent(
             resolvedId,
             resolvedFileName,
@@ -396,9 +423,21 @@ public class ImapMailboxService(
         UniqueId? movedUid = await sourceFolder.MoveToAsync(uid, targetFolder, cancellationToken);
         if (movedUid is not null)
         {
+            logger.LogInformation(
+                "Moved item '{ItemId}' from '{SourceFolder}' to '{TargetFolder}' in mailbox '{MailboxId}'.",
+                itemId,
+                sourceFolderId,
+                targetFolder.FullName,
+                mailboxId);
             return new OperationResult(true, $"Item {itemId} successfully moved to folder '{targetFolder.FullName}'.");
         }
 
+        logger.LogWarning(
+            "Failed to move item '{ItemId}' from '{SourceFolder}' to '{TargetFolder}' in mailbox '{MailboxId}'.",
+            itemId,
+            sourceFolderId,
+            targetFolder.FullName,
+            mailboxId);
         return new OperationResult(false, $"Failed to move item {itemId} to folder '{targetFolder.FullName}'.");
     }
 
@@ -432,9 +471,21 @@ public class ImapMailboxService(
         UniqueId? movedUid = await sourceFolder.MoveToAsync(uid, trashFolder, cancellationToken);
         if (movedUid is not null)
         {
+            logger.LogInformation(
+                "Moved item '{ItemId}' from '{FolderId}' to Trash ('{TrashFolder}') in mailbox '{MailboxId}'.",
+                itemId,
+                folderId,
+                trashFolder.FullName,
+                mailboxId);
             return new OperationResult(true, $"Item {itemId} successfully moved to Trash ('{trashFolder.FullName}').");
         }
 
+        logger.LogWarning(
+            "Failed to move item '{ItemId}' from '{FolderId}' to Trash ('{TrashFolder}') in mailbox '{MailboxId}'.",
+            itemId,
+            folderId,
+            trashFolder.FullName,
+            mailboxId);
         return new OperationResult(false, $"Failed to move item {itemId} to Trash ('{trashFolder.FullName}').");
     }
 
@@ -468,9 +519,21 @@ public class ImapMailboxService(
         UniqueId? movedUid = await sourceFolder.MoveToAsync(uid, archiveFolder, cancellationToken);
         if (movedUid is not null)
         {
+            logger.LogInformation(
+                "Moved item '{ItemId}' from '{FolderId}' to Archive ('{ArchiveFolder}') in mailbox '{MailboxId}'.",
+                itemId,
+                folderId,
+                archiveFolder.FullName,
+                mailboxId);
             return new OperationResult(true, $"Item {itemId} successfully moved to Archive ('{archiveFolder.FullName}').");
         }
 
+        logger.LogWarning(
+            "Failed to move item '{ItemId}' from '{FolderId}' to Archive ('{ArchiveFolder}') in mailbox '{MailboxId}'.",
+            itemId,
+            folderId,
+            archiveFolder.FullName,
+            mailboxId);
         return new OperationResult(false, $"Failed to move item {itemId} to Archive ('{archiveFolder.FullName}').");
     }
 
@@ -605,9 +668,11 @@ public class ImapMailboxService(
         IMailFolder? created = await parentFolder.CreateAsync(folderName, isMessageFolder: true, cancellationToken);
         if (created is null)
         {
+            logger.LogWarning("Failed to create folder '{FolderName}' in mailbox '{MailboxId}'.", folderName, mailboxId);
             return new OperationResult(false, $"Failed to create folder '{folderName}'.");
         }
 
+        logger.LogInformation("Created folder '{FolderPath}' in mailbox '{MailboxId}'.", created.FullName, mailboxId);
         return new OperationResult(true, $"Folder '{created.FullName}' successfully created.");
     }
 
@@ -630,10 +695,12 @@ public class ImapMailboxService(
         if (isRead)
         {
             await folder.AddFlagsAsync(uid, MessageFlags.Seen, silent: true, cancellationToken);
+            logger.LogInformation("Marked item '{ItemId}' as read in folder '{FolderId}', mailbox '{MailboxId}'.", itemId, folderId, mailboxId);
             return new OperationResult(true, $"Item {itemId} marked as read.");
         }
 
         await folder.RemoveFlagsAsync(uid, MessageFlags.Seen, silent: true, cancellationToken);
+        logger.LogInformation("Marked item '{ItemId}' as unread in folder '{FolderId}', mailbox '{MailboxId}'.", itemId, folderId, mailboxId);
         return new OperationResult(true, $"Item {itemId} marked as unread.");
     }
 
@@ -656,10 +723,12 @@ public class ImapMailboxService(
         if (isFlagged)
         {
             await folder.AddFlagsAsync(uid, MessageFlags.Flagged, silent: true, cancellationToken);
+            logger.LogInformation("Marked item '{ItemId}' as flagged in folder '{FolderId}', mailbox '{MailboxId}'.", itemId, folderId, mailboxId);
             return new OperationResult(true, $"Item {itemId} marked as flagged.");
         }
 
         await folder.RemoveFlagsAsync(uid, MessageFlags.Flagged, silent: true, cancellationToken);
+        logger.LogInformation("Marked item '{ItemId}' as unflagged in folder '{FolderId}', mailbox '{MailboxId}'.", itemId, folderId, mailboxId);
         return new OperationResult(true, $"Item {itemId} marked as unflagged.");
     }
 

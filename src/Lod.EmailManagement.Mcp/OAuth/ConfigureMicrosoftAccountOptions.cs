@@ -1,3 +1,4 @@
+using Lod.EmailManagement.Mcp.Audit;
 using Lod.EmailManagement.Mcp.Configuration;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -75,7 +76,7 @@ public sealed class ConfigureMicrosoftAccountOptions(IOptionsMonitor<MicrosoftAu
             }
         }
 
-        options.Events.OnTicketReceived = context =>
+        options.Events.OnTicketReceived = async context =>
         {
             MicrosoftUserWhitelistAuthorizer authorizer = context.HttpContext.RequestServices
                 .GetRequiredService<MicrosoftUserWhitelistAuthorizer>();
@@ -89,12 +90,30 @@ public sealed class ConfigureMicrosoftAccountOptions(IOptionsMonitor<MicrosoftAu
                 logger.LogWarning(
                     "Rejected Microsoft sign-in for non-whitelisted account '{Email}'.",
                     email ?? "<unknown>");
+
+                IAuditLogService? auditLogService = context.HttpContext.RequestServices.GetService<IAuditLogService>();
+                TimeProvider timeProvider = context.HttpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+                if (auditLogService is not null)
+                {
+                    await auditLogService.RecordUiAccess(
+                        new UiAuditLogEntry
+                        {
+                            TimestampUtc = timeProvider.GetUtcNow().UtcDateTime,
+                            UserEmail = email,
+                            Action = AuditConstants.UiActions.LoginDenied,
+                            Path = context.HttpContext.Request.Path.Value ?? "/signin-microsoft",
+                            HttpMethod = context.HttpContext.Request.Method,
+                            StatusCode = StatusCodes.Status302Found,
+                            Outcome = AuditConstants.Outcomes.Denied,
+                            Detail = "Rejected sign-in for non-whitelisted Microsoft account.",
+                            RemoteIp = context.HttpContext.Connection.RemoteIpAddress?.ToString()
+                        },
+                        context.HttpContext.RequestAborted);
+                }
+
                 context.HandleResponse();
                 context.Response.Redirect(MicrosoftAuthConstants.AccessDeniedPath);
-                return Task.CompletedTask;
             }
-
-            return Task.CompletedTask;
         };
 
         options.Events.OnRemoteFailure = context =>

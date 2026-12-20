@@ -24,6 +24,7 @@ public class ImapClientFactory(
     {
         if (Clients.TryGetValue(mailboxId, out (IImapClient Client, DateTime Expiration) value) && value.Expiration > DateTime.Now.AddSeconds(60))
         {
+            logger.LogDebug("Reusing cached IMAP client for mailbox '{MailboxId}'.", mailboxId);
             return value.Client;
         }
 
@@ -49,6 +50,7 @@ public class ImapClientFactory(
             }
 
             DateTime expiration = DateTime.Now.AddMinutes(5);
+            logger.LogDebug("Connected and authenticated IMAP client for mailbox '{MailboxId}' ({Host}:{Port}).", mailboxId, account.ImapHost, account.ImapPort);
 
             return client;
         }

@@ -41,6 +41,7 @@ public class SmtpClientFactory(
                 await client.AuthenticateAsync(username, password, cancellationToken);
             }
 
+            logger.LogDebug("Connected and authenticated SMTP client for mailbox '{MailboxId}' ({Host}:{Port}).", mailboxId, account.SmtpHost, account.SmtpPort);
             return client;
         }
         catch (Exception ex)
