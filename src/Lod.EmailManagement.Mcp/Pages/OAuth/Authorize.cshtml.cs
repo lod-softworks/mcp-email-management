@@ -1,4 +1,5 @@
 using System.Net;
+using Lod.EmailManagement.Mcp.Audit;
 using Lod.EmailManagement.Mcp.Configuration;
 using Lod.EmailManagement.Mcp.Mcp;
 using Lod.EmailManagement.Mcp.OAuth;
@@ -22,6 +23,7 @@ public sealed class AuthorizeModel(
     IOAuthClientStore clientStore,
     IMcpToolCatalog toolCatalog,
     IMailboxCatalog mailboxCatalog,
+    IAuditLogService auditLogService,
     IOptionsMonitor<OAuthServerOptions> oauthOptions,
     TimeProvider timeProvider,
     ILogger<AuthorizeModel> logger) : PageModel
@@ -110,7 +112,7 @@ public sealed class AuthorizeModel(
         return Page();
     }
 
-    public IActionResult OnPost()
+    public async Task<IActionResult> OnPost()
     {
         ApplySecurityHeaders();
 
@@ -131,6 +133,23 @@ public sealed class AuthorizeModel(
                 "User '{Email}' denied authorization for MCP client '{ClientId}'.",
                 ownerEmail,
                 ClientId);
+
+            await auditLogService.RecordUiAccess(
+                new UiAuditLogEntry
+                {
+                    TimestampUtc = timeProvider.GetUtcNow().UtcDateTime,
+                    UserEmail = ownerEmail,
+                    Action = AuditConstants.UiActions.ConsentDenied,
+                    Path = Request.Path.Value ?? OAuthConstants.Endpoints.Authorize,
+                    HttpMethod = Request.Method,
+                    StatusCode = StatusCodes.Status302Found,
+                    Outcome = AuditConstants.Outcomes.Denied,
+                    TargetClientId = ClientId,
+                    Detail = $"Denied authorization for client '{client!.ClientName}'.",
+                    RemoteIp = HttpContext.Connection.RemoteIpAddress?.ToString()
+                },
+                HttpContext.RequestAborted);
+
             return RedirectWithError(
                 RedirectUri,
                 OAuthConstants.Errors.AccessDenied,
@@ -177,6 +196,22 @@ public sealed class AuthorizeModel(
             approvedClient.ClientName,
             approvedTools.Count,
             approvedMailboxes.Count);
+
+        await auditLogService.RecordUiAccess(
+            new UiAuditLogEntry
+            {
+                TimestampUtc = timeProvider.GetUtcNow().UtcDateTime,
+                UserEmail = ownerEmail,
+                Action = AuditConstants.UiActions.ConsentApproved,
+                Path = Request.Path.Value ?? OAuthConstants.Endpoints.Authorize,
+                HttpMethod = Request.Method,
+                StatusCode = StatusCodes.Status302Found,
+                Outcome = AuditConstants.Outcomes.Allowed,
+                TargetClientId = approvedClient.ClientId,
+                Detail = $"Approved '{approvedClient.ClientName}' with {approvedTools.Count} tool(s) and {approvedMailboxes.Count} mailbox(es).",
+                RemoteIp = HttpContext.Connection.RemoteIpAddress?.ToString()
+            },
+            HttpContext.RequestAborted);
 
         string code = tokenService.GenerateOpaqueToken();
         DateTimeOffset expiresAt = timeProvider.GetUtcNow().AddSeconds(

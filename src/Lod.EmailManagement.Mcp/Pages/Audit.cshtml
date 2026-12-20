@@ -1,0 +1,235 @@
+@page "/audit"
+@model Lod.EmailManagement.Mcp.Pages.AuditModel
+@using Lod.EmailManagement.Mcp.Audit
+@{
+    ViewData["Title"] = "Audit Log";
+}
+
+<div class="page-header">
+    <div>
+        <div class="page-crumb">Workspace <i class="bi bi-chevron-right" aria-hidden="true"></i> Audit Log</div>
+        <h1 class="page-title">Audit Log</h1>
+        <p class="page-subtitle">Read-only history of MCP tool invocations and console UI access events.</p>
+    </div>
+    <div class="page-actions">
+        <span class="tag @(Model.IsAuditLoggingEnabled ? "is-success" : "is-warn")">
+            @(Model.IsAuditLoggingEnabled ? "Audit DB Enabled" : "Audit DB Disabled")
+        </span>
+    </div>
+</div>
+
+@if (!Model.IsAuditLoggingEnabled)
+{
+    <div class="card">
+        <div class="card-body">
+            <div class="d-flex align-items-start gap-3">
+                <span class="stat-icon is-warn"><i class="bi bi-database-slash" aria-hidden="true"></i></span>
+                <div>
+                    <h2 class="h6 mb-1">Database audit logging is disabled</h2>
+                    <p class="text-muted small mb-0">
+                        Set <code>AuditLogging:Enabled</code> to <code>true</code> and configure <code>AuditLogging:ConnectionString</code> (or <code>ConnectionStrings:AuditLog</code>) to persist tool call and UI access audit records in SQLite.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="segmented" role="tablist" aria-label="Audit log views">
+        <a class="@(Model.IsToolsTab ? "is-active" : string.Empty)"
+           role="tab"
+           aria-selected="@(Model.IsToolsTab ? "true" : "false")"
+           href="~/audit?tab=tools">Tool Calls</a>
+        <a class="@(!Model.IsToolsTab ? "is-active" : string.Empty)"
+           role="tab"
+           aria-selected="@(!Model.IsToolsTab ? "true" : "false")"
+           href="~/audit?tab=ui">UI Access</a>
+    </div>
+
+    <div class="card mb-3">
+        <form method="get" class="audit-filter-form">
+            <input type="hidden" name="tab" value="@Model.Tab" />
+            @if (Model.IsToolsTab)
+            {
+                <div class="audit-filter-field">
+                    <label for="filter-client-id" class="form-label small mb-1">Client ID</label>
+                    <input id="filter-client-id" type="text" name="clientId" value="@Model.ClientId" class="form-control form-control-sm font-monospace" placeholder="mcp_..." />
+                </div>
+                <div class="audit-filter-field">
+                    <label for="filter-tool-name" class="form-label small mb-1">Tool</label>
+                    <input id="filter-tool-name" type="text" name="toolName" value="@Model.ToolName" class="form-control form-control-sm font-monospace" placeholder="list_mailboxes" />
+                </div>
+            }
+            else
+            {
+                <div class="audit-filter-field">
+                    <label for="filter-user-email" class="form-label small mb-1">User Email</label>
+                    <input id="filter-user-email" type="text" name="userEmail" value="@Model.UserEmail" class="form-control form-control-sm" placeholder="user@outlook.com" />
+                </div>
+                <div class="audit-filter-field">
+                    <label for="filter-action" class="form-label small mb-1">Action</label>
+                    <input id="filter-action" type="text" name="actionFilter" value="@Model.ActionFilter" class="form-control form-control-sm font-monospace" placeholder="PageView" />
+                </div>
+            }
+            <div class="audit-filter-field">
+                <label for="filter-outcome" class="form-label small mb-1">Outcome</label>
+                <select id="filter-outcome" name="outcome" class="form-select form-select-sm">
+                    <option value="">All</option>
+                    @foreach (string option in Model.IsToolsTab
+                        ? new[] { AuditConstants.Outcomes.Allowed, AuditConstants.Outcomes.DeniedTool, AuditConstants.Outcomes.DeniedMailbox, AuditConstants.Outcomes.Error }
+                        : new[] { AuditConstants.Outcomes.Allowed, AuditConstants.Outcomes.Denied, AuditConstants.Outcomes.Redirect, AuditConstants.Outcomes.Error })
+                    {
+                        <option value="@option" selected="@(string.Equals(Model.Outcome, option, StringComparison.OrdinalIgnoreCase) ? "selected" : null)">@option</option>
+                    }
+                </select>
+            </div>
+            <div class="audit-filter-field audit-filter-limit">
+                <label for="filter-limit" class="form-label small mb-1">Limit</label>
+                <input id="filter-limit" type="number" name="limit" value="@Model.Limit" min="1" max="200" class="form-control form-control-sm" />
+            </div>
+            <div class="audit-filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filter</button>
+                <a href="~/audit?tab=@Model.Tab" class="btn btn-sm">Reset</a>
+            </div>
+        </form>
+    </div>
+
+    <div class="card">
+        @if (Model.IsToolsTab)
+        {
+            <div class="card-head">
+                <h2 class="section-title"><i class="bi bi-wrench" aria-hidden="true"></i>Recent tool calls</h2>
+                <span class="tag">@Model.ToolLogs.Count @(Model.ToolLogs.Count == 1 ? "entry" : "entries")</span>
+            </div>
+            @if (!Model.LogToolCalls)
+            {
+                <p class="empty-state"><i class="bi bi-pause-circle" aria-hidden="true"></i>Tool call audit logging is disabled via <code>AuditLogging:LogToolCalls</code>.</p>
+            }
+            else if (Model.ToolLogs.Count == 0)
+            {
+                <p class="empty-state"><i class="bi bi-inbox" aria-hidden="true"></i>No tool call audit entries match the current filters.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm audit-table mb-0">
+                        <thead>
+                            <tr>
+                                <th>Timestamp (UTC)</th>
+                                <th>Outcome</th>
+                                <th>Tool</th>
+                                <th>Mailbox</th>
+                                <th>Client</th>
+                                <th>Duration</th>
+                                <th>IP</th>
+                                <th>Details</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (ToolAuditLogEntry entry in Model.ToolLogs)
+                            {
+                                string tagClass = entry.Outcome switch
+                                {
+                                    AuditConstants.Outcomes.Allowed => "is-success",
+                                    AuditConstants.Outcomes.DeniedTool or AuditConstants.Outcomes.DeniedMailbox or AuditConstants.Outcomes.Error => "is-warn",
+                                    _ => string.Empty
+                                };
+                                <tr>
+                                    <td class="font-monospace text-nowrap">@entry.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                    <td><span class="tag @tagClass">@entry.Outcome</span></td>
+                                    <td class="font-monospace">@entry.ToolName</td>
+                                    <td class="font-monospace">@(string.IsNullOrWhiteSpace(entry.MailboxId) ? "-" : entry.MailboxId)</td>
+                                    <td>
+                                        <div>@(string.IsNullOrWhiteSpace(entry.ClientName) ? "-" : entry.ClientName)</div>
+                                        @if (!string.IsNullOrWhiteSpace(entry.ClientId))
+                                        {
+                                            <div class="audit-sub font-monospace">@entry.ClientId</div>
+                                        }
+                                    </td>
+                                    <td class="font-monospace text-nowrap">@entry.DurationMs ms</td>
+                                    <td class="font-monospace text-nowrap">@(string.IsNullOrWhiteSpace(entry.RemoteIp) ? "-" : entry.RemoteIp)</td>
+                                    <td>
+                                        @if (!string.IsNullOrWhiteSpace(entry.ErrorMessage))
+                                        {
+                                            <div class="audit-sub">@entry.ErrorMessage</div>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(entry.ArgumentsJson))
+                                        {
+                                            <details class="audit-details">
+                                                <summary>Arguments</summary>
+                                                <pre class="audit-args font-monospace mb-0">@entry.ArgumentsJson</pre>
+                                            </details>
+                                        }
+                                        @if (string.IsNullOrWhiteSpace(entry.ErrorMessage) && string.IsNullOrWhiteSpace(entry.ArgumentsJson))
+                                        {
+                                            <span class="text-muted">-</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+        else
+        {
+            <div class="card-head">
+                <h2 class="section-title"><i class="bi bi-window" aria-hidden="true"></i>Recent UI access events</h2>
+                <span class="tag">@Model.UiLogs.Count @(Model.UiLogs.Count == 1 ? "entry" : "entries")</span>
+            </div>
+            @if (!Model.LogUiAccess)
+            {
+                <p class="empty-state"><i class="bi bi-pause-circle" aria-hidden="true"></i>UI access audit logging is disabled via <code>AuditLogging:LogUiAccess</code>.</p>
+            }
+            else if (Model.UiLogs.Count == 0)
+            {
+                <p class="empty-state"><i class="bi bi-inbox" aria-hidden="true"></i>No UI access audit entries match the current filters.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm audit-table mb-0">
+                        <thead>
+                            <tr>
+                                <th>Timestamp (UTC)</th>
+                                <th>Outcome</th>
+                                <th>Action</th>
+                                <th>User</th>
+                                <th>Request</th>
+                                <th>Status</th>
+                                <th>Client ID</th>
+                                <th>IP</th>
+                                <th>Detail</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (UiAuditLogEntry entry in Model.UiLogs)
+                            {
+                                string tagClass = entry.Outcome switch
+                                {
+                                    AuditConstants.Outcomes.Allowed => "is-success",
+                                    AuditConstants.Outcomes.Denied or AuditConstants.Outcomes.Error => "is-warn",
+                                    AuditConstants.Outcomes.Redirect => "is-accent",
+                                    _ => string.Empty
+                                };
+                                <tr>
+                                    <td class="font-monospace text-nowrap">@entry.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                    <td><span class="tag @tagClass">@entry.Outcome</span></td>
+                                    <td class="font-monospace">@entry.Action</td>
+                                    <td>@(string.IsNullOrWhiteSpace(entry.UserEmail) ? "-" : entry.UserEmail)</td>
+                                    <td class="font-monospace text-nowrap">@entry.HttpMethod @entry.Path</td>
+                                    <td class="font-monospace">@entry.StatusCode</td>
+                                    <td class="font-monospace">@(string.IsNullOrWhiteSpace(entry.TargetClientId) ? "-" : entry.TargetClientId)</td>
+                                    <td class="font-monospace text-nowrap">@(string.IsNullOrWhiteSpace(entry.RemoteIp) ? "-" : entry.RemoteIp)</td>
+                                    <td class="audit-sub">@(string.IsNullOrWhiteSpace(entry.Detail) ? "-" : entry.Detail)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    </div>
+}
