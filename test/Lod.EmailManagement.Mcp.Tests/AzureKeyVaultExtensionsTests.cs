@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Lod.EmailManagement.Mcp.Configuration;
 using Microsoft.Extensions.Configuration;
 
 namespace Lod.EmailManagement.Mcp.Tests;
@@ -16,23 +17,30 @@ public class AzureKeyVaultExtensionsTests
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void AddAzureKeyVaultReturnsConfigurationWhenVaultUriIsEmptyOrWhitespace(string vaultUri)
+    [InlineData("KeyVault:VaultUri", "")]
+    [InlineData("KeyVault:VaultUri", "   ")]
+    [InlineData("AzureKeyVault:VaultUri", "")]
+    [InlineData("AzureKeyVault:Url", "   ")]
+    [InlineData("AzureKeyVault:Uri", "")]
+    public void AddAzureKeyVaultReturnsConfigurationWhenVaultUriIsEmptyOrWhitespace(string key, string vaultUri)
     {
         ConfigurationManager configuration = new();
-        configuration["KeyVault:VaultUri"] = vaultUri;
+        configuration[key] = vaultUri;
 
         IConfigurationManager result = configuration.AddAzureKeyVault();
 
         result.Should().BeSameAs(configuration);
     }
 
-    [Fact]
-    public void AddAzureKeyVaultReturnsConfigurationWhenVaultUriIsInvalid()
+    [Theory]
+    [InlineData("KeyVault:VaultUri")]
+    [InlineData("AzureKeyVault:VaultUri")]
+    [InlineData("AzureKeyVault:Url")]
+    [InlineData("AzureKeyVault:Uri")]
+    public void AddAzureKeyVaultReturnsConfigurationWhenVaultUriIsInvalid(string key)
     {
         ConfigurationManager configuration = new();
-        configuration["KeyVault:VaultUri"] = "not-a-valid-uri";
+        configuration[key] = "not-a-valid-uri";
 
         IConfigurationManager result = configuration.AddAzureKeyVault();
 
@@ -44,6 +52,8 @@ public class AzureKeyVaultExtensionsTests
     {
         ConfigurationManager configuration = new();
         configuration["AzureKeyVault:VaultUri"] = "";
+        configuration["AzureKeyVault:Url"] = "";
+        configuration["AzureKeyVault:Uri"] = "";
         configuration["KeyVault:VaultUri"] = "invalid-uri";
 
         IConfigurationManager result = configuration.AddAzureKeyVault();

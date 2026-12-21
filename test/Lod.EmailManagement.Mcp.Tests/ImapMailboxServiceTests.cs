@@ -4,11 +4,8 @@ using MailKit.Net.Imap;
 using MailKit.Net.Smtp;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using MimeKit;
 using Moq;
-using Lod.EmailManagement.Mcp.Configuration;
 using Lod.EmailManagement.Mcp.Models;
 using Lod.EmailManagement.Mcp.Services;
 
@@ -46,44 +43,12 @@ public class ImapMailboxServiceTests
     }
 
     [Fact]
-    public async Task SendEmailLogsWarningAndThrowsWhenDisabled()
-    {
-        IConfiguration config = CreateConfiguration();
-        ImapMailboxService service = new(
-            _clientFactoryMock.Object,
-            _smtpClientFactoryMock.Object,
-            Options.Create(new EmailSendingOptions { Enabled = false }),
-            config,
-            _loggerMock.Object);
-
-        SendEmailRequest request = new(
-            ["recipient@example.com"],
-            "Important Update",
-            "This is the body");
-
-        Func<Task> act = async () => await service.SendEmail("work", request);
-
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*disabled by configuration*");
-
-        _loggerMock.Verify(
-            x => x.Log(
-                LogLevel.Warning,
-                It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("disabled by configuration")),
-                It.IsAny<Exception>(),
-                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-            Times.Once);
-    }
-
-    [Fact]
     public async Task SendEmailReturnsFailureWhenRecipientListIsEmpty()
     {
         IConfiguration config = CreateConfiguration();
         ImapMailboxService service = new(
             _clientFactoryMock.Object,
             _smtpClientFactoryMock.Object,
-            Options.Create(new EmailSendingOptions { Enabled = true }),
             config,
             _loggerMock.Object);
 
@@ -102,7 +67,6 @@ public class ImapMailboxServiceTests
         ImapMailboxService service = new(
             _clientFactoryMock.Object,
             _smtpClientFactoryMock.Object,
-            Options.Create(new EmailSendingOptions { Enabled = true }),
             config,
             _loggerMock.Object);
 
@@ -121,7 +85,6 @@ public class ImapMailboxServiceTests
         ImapMailboxService service = new(
             _clientFactoryMock.Object,
             _smtpClientFactoryMock.Object,
-            Options.Create(new EmailSendingOptions { Enabled = true }),
             config,
             _loggerMock.Object);
 
@@ -134,7 +97,7 @@ public class ImapMailboxServiceTests
     }
 
     [Fact]
-    public async Task SendEmailSendsSuccessfullyWhenEnabled()
+    public async Task SendEmailSendsSuccessfully()
     {
         IConfiguration config = CreateConfiguration();
         Mock<ISmtpClient> smtpClientMock = new();
@@ -150,7 +113,6 @@ public class ImapMailboxServiceTests
         ImapMailboxService service = new(
             _clientFactoryMock.Object,
             _smtpClientFactoryMock.Object,
-            Options.Create(new EmailSendingOptions { Enabled = true }),
             config,
             _loggerMock.Object);
 
@@ -195,7 +157,6 @@ public class ImapMailboxServiceTests
         ImapMailboxService service = new(
             _clientFactoryMock.Object,
             _smtpClientFactoryMock.Object,
-            Options.Create(new EmailSendingOptions { Enabled = true }),
             config,
             _loggerMock.Object);
 
@@ -210,12 +171,11 @@ public class ImapMailboxServiceTests
         result.Message.Should().Contain("Failed to send email");
     }
 
-    private ImapMailboxService CreateService(IConfiguration? config = null, bool emailSendingEnabled = false)
+    private ImapMailboxService CreateService(IConfiguration? config = null)
     {
         return new ImapMailboxService(
             _clientFactoryMock.Object,
             _smtpClientFactoryMock.Object,
-            Options.Create(new EmailSendingOptions { Enabled = emailSendingEnabled }),
             config ?? CreateConfiguration(),
             _loggerMock.Object);
     }

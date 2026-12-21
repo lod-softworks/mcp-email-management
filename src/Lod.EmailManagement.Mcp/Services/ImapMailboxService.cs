@@ -86,7 +86,6 @@ public interface IMailboxService
 public class ImapMailboxService(
     IImapClientFactory clientFactory,
     ISmtpClientFactory smtpClientFactory,
-    IOptions<EmailSendingOptions> emailSendingOptions,
     IConfiguration configuration,
     ILogger<ImapMailboxService> logger) : IMailboxService
 {
@@ -480,19 +479,6 @@ public class ImapMailboxService(
         SendEmailRequest request,
         CancellationToken cancellationToken = default)
     {
-        bool isEnabled = emailSendingOptions?.Value?.Enabled ?? false;
-        if (!isEnabled)
-        {
-            string recipients = string.Join(", ", request.To);
-            logger.LogWarning(
-                "Attempted to send email via mailbox '{MailboxId}' to '{Recipients}' with subject '{Subject}', but email sending is disabled by configuration.",
-                mailboxId,
-                recipients,
-                request.Subject);
-
-            throw new InvalidOperationException("Email sending is disabled by configuration.");
-        }
-
         if (request.To is null || request.To.Count == 0 || request.To.All(string.IsNullOrWhiteSpace))
         {
             return new OperationResult(false, "At least one recipient must be specified.");

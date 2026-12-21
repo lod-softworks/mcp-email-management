@@ -1,0 +1,305 @@
+@page "/"
+@model Lod.EmailManagement.Mcp.Pages.IndexModel
+@{
+    ViewData["Title"] = Model.IsAuthorizedUser ? "Server Info" : "Email Management MCP";
+}
+
+@if (!Model.IsAuthorizedUser)
+{
+    <div class="card auth-card">
+        <div class="auth-card-body text-center">
+            <span class="auth-icon"><i class="bi bi-envelope-at" aria-hidden="true"></i></span>
+            <h1 class="auth-title">Email Management MCP</h1>
+            <p class="auth-text mb-4">Model Context Protocol server for IMAP/SMTP email management with OAuth 2.1 access control.</p>
+
+            <div class="auth-stat mb-4">
+                <p class="stat-value mb-1">@Model.RegisteredClientCount</p>
+                <p class="stat-caption justify-content-center">
+                    <i class="bi bi-plug" aria-hidden="true"></i>@(Model.RegisteredClientCount == 1 ? "Registered client" : "Registered clients")
+                </p>
+            </div>
+
+            @if (Model.IsMicrosoftAuthConfigured)
+            {
+                <a href="~/auth/login" class="btn btn-primary w-100 justify-content-center">
+                    <i class="bi bi-microsoft" aria-hidden="true"></i>Sign in with Microsoft
+                </a>
+                <p class="auth-text mt-3 mb-0">
+                    Sign in with a whitelisted Microsoft account to view endpoints, configured mailboxes, registered tools, and clients.
+                </p>
+            }
+            else
+            {
+                <p class="auth-text mb-0">
+                    Microsoft sign-in is not configured.
+                </p>
+            }
+        </div>
+    </div>
+}
+else
+{
+    int pendingCount = Model.PendingClientCount;
+    string greetingName = string.IsNullOrWhiteSpace(Model.OwnerFirstName) ? "there" : Model.OwnerFirstName;
+    string summary = pendingCount switch
+    {
+        0 => "Your Email Management MCP server is up. No registrations are waiting for consent.",
+        1 => "Your Email Management MCP server is up. 1 registration is waiting for consent.",
+        _ => $"Your Email Management MCP server is up. {pendingCount} registrations are waiting for consent."
+    };
+    int? minutesUntilOldestExpiry = Model.OldestPendingExpiresAt is DateTimeOffset oldestExpiry
+        ? Math.Max(0, (int)Math.Ceiling((oldestExpiry - DateTimeOffset.UtcNow).TotalMinutes))
+        : null;
+    Dictionary<string, int> clientCountByTool = new(StringComparer.OrdinalIgnoreCase);
+    Dictionary<string, int> clientCountByMailbox = new(StringComparer.OrdinalIgnoreCase);
+    foreach (Lod.EmailManagement.Mcp.Pages.IndexModel.RegisteredClientSummaryView approvedClient in Model.RegisteredClients)
+    {
+        foreach (string toolName in approvedClient.AllowedTools)
+        {
+            clientCountByTool[toolName] = clientCountByTool.GetValueOrDefault(toolName) + 1;
+        }
+
+        foreach (string mailboxId in approvedClient.AllowedMailboxes)
+        {
+            clientCountByMailbox[mailboxId] = clientCountByMailbox.GetValueOrDefault(mailboxId) + 1;
+        }
+    }
+    string? metadataUrl = Model.Endpoints.FirstOrDefault(static endpoint => endpoint.Name == "Authorization Server Metadata")?.Url;
+
+    <div class="page-header">
+        <div>
+            <div class="page-crumb">Workspace <i class="bi bi-chevron-right" aria-hidden="true"></i> Server Info</div>
+            <h1 class="page-title"><span data-greeting>Hello</span>, @greetingName</h1>
+            <p class="page-subtitle">@summary</p>
+        </div>
+        <div class="page-actions">
+            <span class="live-pill">
+                <span class="live-dot" aria-hidden="true"></span>
+                <span>OAuth 2.1 · DCR · PKCE</span>
+            </span>
+            @if (pendingCount > 0)
+            {
+                <a href="~/clients#pending" class="btn btn-primary">
+                    <i class="bi bi-hourglass-split" aria-hidden="true"></i>Review pending
+                </a>
+            }
+        </div>
+    </div>
+
+    <div class="stat-grid">
+        <div class="card stat-tile">
+            <div class="stat-tile-head">
+                <span>Approved clients</span>
+                <span class="stat-icon is-accent"><i class="bi bi-people" aria-hidden="true"></i></span>
+            </div>
+            <p class="stat-value">@Model.RegisteredClientCount</p>
+            @if (Model.RegisteredClients.Count > 0)
+            {
+                <div class="icon-stack">
+                    @foreach (Lod.EmailManagement.Mcp.Pages.IndexModel.RegisteredClientSummaryView stackClient in Model.RegisteredClients.Take(6))
+                    {
+                        <partial name="Shared/_ClientIcon" model="stackClient.Icon" />
+                    }
+                </div>
+            }
+            else
+            {
+                <p class="stat-caption">No clients approved yet</p>
+            }
+        </div>
+        <div class="card stat-tile">
+            <div class="stat-tile-head">
+                <span>Pending registrations</span>
+                <span class="stat-icon is-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i></span>
+            </div>
+            <p class="stat-value">@pendingCount</p>
+            <p class="stat-caption">
+                @(minutesUntilOldestExpiry is int minutes ? $"Oldest expires in {minutes} min" : "Nothing waiting for consent")
+            </p>
+        </div>
+        <div class="card stat-tile">
+            <div class="stat-tile-head">
+                <span>MCP tools</span>
+                <span class="stat-icon is-success"><i class="bi bi-wrench" aria-hidden="true"></i></span>
+            </div>
+            <p class="stat-value">@Model.Tools.Count</p>
+            <p class="stat-caption">Scoped across @Model.Mailboxes.Count @(Model.Mailboxes.Count == 1 ? "mailbox" : "mailboxes")</p>
+        </div>
+        <div class="card stat-tile" data-health-tile data-health-url="@Url.Content("~/health")">
+            <div class="stat-tile-head">
+                <span>Server health</span>
+                <span class="stat-icon is-success"><i class="bi bi-activity" aria-hidden="true"></i></span>
+            </div>
+            <p class="stat-value is-text" data-health-value>Checking…</p>
+            <p class="stat-caption"><span class="live-dot is-idle" data-health-dot aria-hidden="true"></span><span data-health-caption>/health</span></p>
+        </div>
+    </div>
+
+    <div class="overview-grid">
+        <div class="overview-column">
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="section-title"><i class="bi bi-link-45deg" aria-hidden="true"></i>Endpoints</h2>
+                    @if (!string.IsNullOrEmpty(metadataUrl))
+                    {
+                        <a class="card-head-link" href="@metadataUrl" target="_blank" rel="noopener noreferrer">View metadata</a>
+                    }
+                </div>
+                @foreach (Lod.EmailManagement.Mcp.Pages.IndexModel.EndpointInfoView endpoint in Model.Endpoints)
+                {
+                    <div class="endpoint-row" title="@endpoint.Description">
+                        <span class="endpoint-name">@endpoint.Name</span>
+                        <code class="endpoint-url">@endpoint.Url</code>
+                        <span class="endpoint-meta">
+                            <span class="tag">@endpoint.Tag</span>
+                            <button type="button"
+                                    class="icon-copy copy-btn"
+                                    data-copy-value="@endpoint.Url"
+                                    aria-label="Copy @endpoint.Name"
+                                    title="Copy">
+                                <i class="bi bi-copy" aria-hidden="true"></i>
+                            </button>
+                        </span>
+                    </div>
+                }
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="section-title"><i class="bi bi-envelope-at" aria-hidden="true"></i>Configured Mailboxes</h2>
+                    <span class="tag @(Model.Mailboxes.Count > 0 ? "is-success" : string.Empty)">@Model.Mailboxes.Count configured</span>
+                </div>
+                <p class="card-head-subtitle">Global IMAP/SMTP accounts available for per-client access assignment.</p>
+                @if (Model.Mailboxes.Count == 0)
+                {
+                    <p class="empty-state"><i class="bi bi-mailbox" aria-hidden="true"></i>No mailboxes are currently configured.</p>
+                }
+                else
+                {
+                    foreach (Lod.EmailManagement.Mcp.Configuration.MailboxAccountOptions mailbox in Model.Mailboxes)
+                    {
+                        int mailboxClientCount = clientCountByMailbox.GetValueOrDefault(mailbox.Id);
+                        string displayName = string.IsNullOrWhiteSpace(mailbox.DisplayName) ? mailbox.Id : mailbox.DisplayName;
+                        <div class="tool-row">
+                            <span class="tool-row-icon"><i class="bi bi-envelope" aria-hidden="true"></i></span>
+                            <div class="min-w-0">
+                                <div class="tool-row-name">
+                                    @displayName
+                                    <span class="tag font-monospace ms-1">@mailbox.Id</span>
+                                    <span class="tag @(mailbox.IsActive ? "is-success" : "is-warn") ms-1">@(mailbox.IsActive ? "Active" : "Inactive")</span>
+                                </div>
+                                <p class="tool-row-desc">@mailbox.EmailAddress · IMAP @mailbox.ImapHost:@mailbox.ImapPort · SMTP @mailbox.SmtpHost:@mailbox.SmtpPort</p>
+                            </div>
+                            <div class="tool-row-meta">@mailboxClientCount @(mailboxClientCount == 1 ? "client" : "clients")</div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+
+        <div class="overview-column">
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="section-title"><i class="bi bi-wrench" aria-hidden="true"></i>Registered tools</h2>
+                    <a class="card-head-link" href="~/clients">Manage</a>
+                </div>
+                @if (Model.Tools.Count == 0)
+                {
+                    <p class="empty-state"><i class="bi bi-inbox" aria-hidden="true"></i>No MCP tools are currently registered.</p>
+                }
+                else
+                {
+                    foreach (Lod.EmailManagement.Mcp.Mcp.McpToolDescriptor tool in Model.Tools)
+                    {
+                        int toolClientCount = clientCountByTool.GetValueOrDefault(tool.Name);
+                        <div class="tool-row">
+                            <span class="tool-row-icon"><i class="bi bi-wrench" aria-hidden="true"></i></span>
+                            <div class="min-w-0">
+                                <div class="tool-row-name">@tool.Name</div>
+                                <p class="tool-row-desc">@(string.IsNullOrWhiteSpace(tool.Description) ? "-" : tool.Description)</p>
+                            </div>
+                            <div class="tool-row-meta">@toolClientCount @(toolClientCount == 1 ? "client" : "clients")</div>
+                        </div>
+                    }
+                }
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="section-title"><i class="bi bi-people" aria-hidden="true"></i>Recent clients</h2>
+                    <a class="card-head-link" href="~/clients">All clients</a>
+                </div>
+                @if (Model.RegisteredClients.Count == 0)
+                {
+                    <p class="empty-state"><i class="bi bi-plug" aria-hidden="true"></i>No clients have been approved yet.</p>
+                }
+                else
+                {
+                    foreach (Lod.EmailManagement.Mcp.Pages.IndexModel.RegisteredClientSummaryView client in Model.RegisteredClients.OrderByDescending(static entry => entry.ApprovedAt))
+                    {
+                        <div class="client-row">
+                            <partial name="Shared/_ClientIcon" model="client.Icon" />
+                            <div class="min-w-0">
+                                <div class="client-row-name">@client.ClientName</div>
+                                <div class="client-row-sub">
+                                    @client.AllowedTools.Count @(client.AllowedTools.Count == 1 ? "tool" : "tools") · @client.AllowedMailboxes.Count @(client.AllowedMailboxes.Count == 1 ? "mailbox" : "mailboxes") · approved @(client.ApprovedAt?.ToString("yyyy-MM-dd") ?? "-")
+                                </div>
+                                <div class="client-row-id font-monospace">@client.ClientId</div>
+                            </div>
+                            <span class="tag font-monospace">@client.TokenEndpointAuthMethod</span>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@section Scripts {
+@if (Model.IsAuthorizedUser)
+{
+    <script>
+        (() => {
+            const greeting = document.querySelector("[data-greeting]");
+            if (greeting) {
+                const hour = new Date().getHours();
+                greeting.textContent = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+            }
+
+            document.querySelectorAll(".copy-btn").forEach((button) => {
+                button.addEventListener("click", async () => {
+                    const value = button.getAttribute("data-copy-value");
+                    if (!value || !navigator.clipboard) {
+                        return;
+                    }
+
+                    await navigator.clipboard.writeText(value);
+                    const originalHtml = button.innerHTML;
+                    button.innerHTML = '<i class="bi bi-check2" aria-hidden="true"></i>';
+                    button.classList.add("is-copied");
+                    setTimeout(() => {
+                        button.innerHTML = originalHtml;
+                        button.classList.remove("is-copied");
+                    }, 1500);
+                });
+            });
+
+            const healthTile = document.querySelector("[data-health-tile]");
+            if (healthTile) {
+                const value = healthTile.querySelector("[data-health-value]");
+                const dot = healthTile.querySelector("[data-health-dot]");
+                const caption = healthTile.querySelector("[data-health-caption]");
+                const setHealth = (isHealthy) => {
+                    value.textContent = isHealthy ? "Healthy" : "Unreachable";
+                    dot.classList.remove("is-idle");
+                    dot.classList.toggle("is-down", !isHealthy);
+                    caption.textContent = isHealthy ? "/health responding" : "/health not responding";
+                };
+                fetch(healthTile.getAttribute("data-health-url"), { cache: "no-store" })
+                    .then((response) => setHealth(response.ok))
+                    .catch(() => setHealth(false));
+            }
+        })();
+    </script>
+}
+}

@@ -1,0 +1,256 @@
+@page "/oauth/authorize"
+@model Lod.EmailManagement.Mcp.Pages.OAuth.AuthorizeModel
+@{
+    ViewData["Title"] = Model.RegisteredClient is not null
+        ? $"Authorize {Model.RegisteredClient.ClientName}"
+        : "Authorization Error";
+}
+
+@if (!string.IsNullOrEmpty(Model.FatalErrorMessage))
+{
+    <div class="card mcp-auth-card">
+        <div class="card-header">
+            <span class="mcp-badge-warn">
+                <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+                Authorization Request Rejected
+            </span>
+            <h1 class="h4 mt-2 mb-1">@Model.FatalErrorTitle</h1>
+        </div>
+        <div class="card-body">
+            <div class="mcp-alert-danger mb-3" role="alert">
+                @Model.FatalErrorMessage
+            </div>
+            <a href="~/" class="btn btn-sm">Return to overview</a>
+        </div>
+    </div>
+}
+else if (Model.RegisteredClient is not null)
+{
+    <div class="card mcp-auth-card">
+        <div class="card-header">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+                @if (Model.IsPreviouslyApproved)
+                {
+                    <span class="mcp-badge-approved">
+                        <i class="bi bi-patch-check" aria-hidden="true"></i>
+                        Previously Approved Client
+                    </span>
+                }
+                else
+                {
+                    <span class="mcp-badge-warn">
+                        <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                        New Dynamic Client (Unverified Name)
+                    </span>
+                }
+                <span class="text-muted small font-monospace">@Model.RegisteredClient.TokenEndpointAuthMethod</span>
+            </div>
+
+            <div class="d-flex align-items-center gap-2 mb-1">
+                <partial name="Shared/_ClientIcon" model="Lod.EmailManagement.Mcp.Pages.WellKnownClientIconResolver.Resolve(Model.RegisteredClient.ClientName, Model.RegisteredClient.RedirectUris)" />
+                <h1 class="h4 mb-0">Authorize @Model.RegisteredClient.ClientName</h1>
+            </div>
+            <p class="text-muted small mb-0">
+                @if (Model.IsPreviouslyApproved)
+                {
+                    <span>Review or update which mailboxes and MCP tools this registered client may access.</span>
+                }
+                else
+                {
+                    <span>Self-reported client name. Verify the redirect destination below before approving mailbox and tool access.</span>
+                }
+            </p>
+        </div>
+
+        <div class="card-body">
+            <div class="mcp-callout-redirect @(Model.IsLoopbackRedirect ? string.Empty : "is-remote") mb-3">
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                    <span class="mcp-meta-label mb-0">
+                        <i class="bi @(Model.IsLoopbackRedirect ? "bi-laptop" : "bi-globe2") me-1" aria-hidden="true"></i>
+                        @(Model.IsLoopbackRedirect ? "Local Loopback Callback" : "Remote HTTPS Callback Host")
+                    </span>
+                </div>
+                <div class="mcp-redirect-host">@Model.RedirectHostDisplay</div>
+                <div class="mcp-redirect-full mt-1">@Model.RedirectUri</div>
+            </div>
+
+            <div class="mcp-meta-grid mb-4">
+                <div class="mcp-meta-item">
+                    <div class="mcp-meta-label">Client ID</div>
+                    <div class="mcp-meta-value">@Model.ClientId</div>
+                </div>
+                <div class="mcp-meta-item">
+                    <div class="mcp-meta-label">Target Resource</div>
+                    <div class="mcp-meta-value">@Model.Resource</div>
+                </div>
+                <div class="mcp-meta-item">
+                    <div class="mcp-meta-label">Scope</div>
+                    <div class="mcp-meta-value">@Model.Scope</div>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+            {
+                <div class="mcp-alert-danger mb-3" role="alert">
+                    <i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i>
+                    @Model.ErrorMessage
+                </div>
+            }
+
+            <form method="post">
+                <input type="hidden" asp-for="ClientId" />
+                <input type="hidden" asp-for="RedirectUri" />
+                <input type="hidden" asp-for="ResponseType" />
+                <input type="hidden" asp-for="Scope" />
+                <input type="hidden" asp-for="State" />
+                <input type="hidden" asp-for="CodeChallenge" />
+                <input type="hidden" asp-for="CodeChallengeMethod" />
+                <input type="hidden" asp-for="Resource" />
+
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                    <span class="fw-semibold">
+                        Assign Mailboxes
+                        <span id="selected-mailbox-count" class="text-muted fw-normal small">(@Model.SelectedMailboxes.Count selected)</span>
+                    </span>
+                    @if (Model.AvailableMailboxes.Count > 0)
+                    {
+                        <span class="tool-list-links">
+                            <button type="button" class="link-button" data-mailbox-select="all">Select all</button>
+                            <span aria-hidden="true">·</span>
+                            <button type="button" class="link-button" data-mailbox-select="none">Clear</button>
+                        </span>
+                    }
+                </div>
+
+                @if (Model.AvailableMailboxes.Count == 0)
+                {
+                    <div class="mcp-alert-danger mb-4">No mailboxes are configured on this server.</div>
+                }
+                else
+                {
+                    <div class="mcp-tool-list mb-4">
+                        @for (int index = 0; index < Model.AvailableMailboxes.Count; index++)
+                        {
+                            Lod.EmailManagement.Mcp.Configuration.MailboxAccountOptions mailbox = Model.AvailableMailboxes[index];
+                            bool isChecked = Model.SelectedMailboxes.Contains(mailbox.Id, StringComparer.OrdinalIgnoreCase);
+                            string checkboxId = $"mailbox-{index}";
+                            string displayName = string.IsNullOrWhiteSpace(mailbox.DisplayName) ? mailbox.Id : mailbox.DisplayName;
+                            <label class="mcp-tool-option" for="@checkboxId">
+                                <input id="@checkboxId"
+                                       class="toggle-input"
+                                       type="checkbox"
+                                       name="SelectedMailboxes"
+                                       value="@mailbox.Id"
+                                       checked="@(isChecked ? "checked" : null)" />
+                                <span class="toggle-switch" aria-hidden="true"></span>
+                                <div class="min-w-0">
+                                    <div class="mcp-tool-name">@mailbox.Id</div>
+                                    <div class="mcp-tool-desc">@displayName · @mailbox.EmailAddress</div>
+                                </div>
+                            </label>
+                        }
+                    </div>
+                }
+
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                    <span class="fw-semibold">
+                        Assign MCP Tools
+                        <span id="selected-tool-count" class="text-muted fw-normal small">(@Model.SelectedTools.Count selected)</span>
+                    </span>
+                    @if (Model.AvailableTools.Count > 0)
+                    {
+                        <span class="tool-list-links">
+                            <button type="button" class="link-button" data-tool-select="all">Select all</button>
+                            <span aria-hidden="true">·</span>
+                            <button type="button" class="link-button" data-tool-select="none">Clear</button>
+                        </span>
+                    }
+                </div>
+
+                @if (Model.AvailableTools.Count == 0)
+                {
+                    <div class="mcp-alert-danger mb-3">No MCP tools are registered on this server.</div>
+                }
+                else
+                {
+                    <div class="mcp-tool-list mb-4">
+                        @for (int index = 0; index < Model.AvailableTools.Count; index++)
+                        {
+                            Lod.EmailManagement.Mcp.Mcp.McpToolDescriptor tool = Model.AvailableTools[index];
+                            bool isChecked = Model.SelectedTools.Contains(tool.Name, StringComparer.OrdinalIgnoreCase);
+                            string checkboxId = $"tool-{index}";
+                            <label class="mcp-tool-option" for="@checkboxId">
+                                <input id="@checkboxId"
+                                       class="toggle-input"
+                                       type="checkbox"
+                                       name="SelectedTools"
+                                       value="@tool.Name"
+                                       checked="@(isChecked ? "checked" : null)" />
+                                <span class="toggle-switch" aria-hidden="true"></span>
+                                <div class="min-w-0">
+                                    <div class="mcp-tool-name">@tool.Name</div>
+                                    @if (!string.IsNullOrWhiteSpace(tool.Description))
+                                    {
+                                        <div class="mcp-tool-desc">@tool.Description</div>
+                                    }
+                                </div>
+                            </label>
+                        }
+                    </div>
+                }
+
+                <div class="mcp-meta-item mb-4">
+                    <div class="mcp-meta-label">Authenticated User</div>
+                    <div class="mcp-meta-value">
+                        <i class="bi bi-microsoft me-1" aria-hidden="true"></i>
+                        Signed in as <strong>@Model.SignedInUserEmail</strong>
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="submit" name="Decision" value="approve" class="btn btn-primary px-4">
+                        <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>
+                        Approve &amp; Grant Access
+                    </button>
+                    <button type="submit" name="Decision" value="deny" class="btn" formnovalidate>
+                        Deny
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script>
+        (() => {
+            const wireSelectionGroup = (inputName, countId, selectAttr) => {
+                const checkboxes = Array.from(document.querySelectorAll(`input[name="${inputName}"]`));
+                const countLabel = document.getElementById(countId);
+
+                const updateCount = () => {
+                    if (!countLabel) {
+                        return;
+                    }
+                    const selectedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
+                    countLabel.textContent = `(${selectedCount} selected)`;
+                };
+
+                checkboxes.forEach((checkbox) => checkbox.addEventListener("change", updateCount));
+
+                document.querySelectorAll(`[${selectAttr}]`).forEach((button) => {
+                    button.addEventListener("click", () => {
+                        const selectAll = button.getAttribute(selectAttr) === "all";
+                        checkboxes.forEach((checkbox) => {
+                            checkbox.checked = selectAll;
+                        });
+                        updateCount();
+                    });
+                });
+            };
+
+            wireSelectionGroup("SelectedTools", "selected-tool-count", "data-tool-select");
+            wireSelectionGroup("SelectedMailboxes", "selected-mailbox-count", "data-mailbox-select");
+        })();
+    </script>
+}

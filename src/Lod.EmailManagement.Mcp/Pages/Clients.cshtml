@@ -1,0 +1,380 @@
+@page "/clients"
+@model Lod.EmailManagement.Mcp.Pages.ClientsModel
+@{
+    ViewData["Title"] = "Clients";
+    Lod.EmailManagement.Mcp.Pages.ClientsModel.ApprovedClientView? editing = Model.EditingClient;
+    int totalClientCount = Model.ApprovedClients.Count + Model.PendingClients.Count;
+}
+
+<div class="clients-layout @(editing is not null ? "has-drawer" : string.Empty)">
+    <div class="clients-main">
+        <div class="page-header">
+            <div>
+                <div class="page-crumb">Workspace <i class="bi bi-chevron-right" aria-hidden="true"></i> Clients</div>
+                <h1 class="page-title">Clients</h1>
+                <p class="page-subtitle">View registered OAuth clients, manage their MCP tool and mailbox permissions, or delete registrations.</p>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+        {
+            <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                <i class="bi bi-exclamation-triangle-fill me-2" aria-hidden="true"></i>@Model.ErrorMessage
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
+        {
+            <div class="alert alert-success alert-dismissible fade show" role="alert">
+                <i class="bi bi-check-circle-fill me-2" aria-hidden="true"></i>@Model.StatusMessage
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+        }
+
+        <div class="segmented" role="tablist" aria-label="Filter clients">
+            <button type="button" class="is-active" role="tab" aria-selected="true" data-client-filter="all">All<em>@totalClientCount</em></button>
+            <button type="button" role="tab" aria-selected="false" data-client-filter="approved">Approved<em>@Model.ApprovedClients.Count</em></button>
+            <button type="button" role="tab" aria-selected="false" data-client-filter="pending">Pending<em>@Model.PendingClients.Count</em></button>
+        </div>
+
+        <section data-client-section="approved" aria-label="Approved clients">
+            @if (Model.ApprovedClients.Count == 0)
+            {
+                <div class="card">
+                    <p class="empty-state"><i class="bi bi-plug" aria-hidden="true"></i>No clients have been approved yet.</p>
+                </div>
+            }
+            else
+            {
+                <div class="client-grid">
+                    @foreach (Lod.EmailManagement.Mcp.Pages.ClientsModel.ApprovedClientView client in Model.ApprovedClients)
+                    {
+                        bool isSelected = editing is not null
+                            && string.Equals(editing.ClientId, client.ClientId, StringComparison.OrdinalIgnoreCase);
+                        string redirectDisplay = client.RedirectUris.Count > 0 ? client.RedirectUris[0] : "-";
+                        <article class="card client-card @(isSelected ? "is-selected" : string.Empty)">
+                            <div class="client-card-top">
+                                <partial name="Shared/_ClientIcon" model="client.Icon" />
+                                <div class="min-w-0">
+                                    <div class="client-card-name">@client.ClientName</div>
+                                    <div class="client-card-provider">@client.Icon.Vendor</div>
+                                </div>
+                                <span class="tag is-success ms-auto">Approved</span>
+                            </div>
+                            <dl class="kv-grid">
+                                <dt>Client ID</dt>
+                                <dd class="font-monospace">@client.ClientId</dd>
+                                <dt>Redirect</dt>
+                                <dd class="font-monospace" title="@string.Join(", ", client.RedirectUris)">@redirectDisplay</dd>
+                                <dt>Auth</dt>
+                                <dd class="font-monospace">@client.TokenEndpointAuthMethod</dd>
+                                <dt>Approved</dt>
+                                <dd>@(client.ApprovedAt?.ToString("yyyy-MM-dd HH:mm") ?? "-") UTC</dd>
+                            </dl>
+                            <div class="chips">
+                                @if (client.AllowedMailboxes.Count == 0)
+                                {
+                                    <span class="chips-empty">No mailboxes allowed</span>
+                                }
+                                else
+                                {
+                                    foreach (string mailboxId in client.AllowedMailboxes)
+                                    {
+                                        <span class="chip is-mailbox">@mailboxId</span>
+                                    }
+                                }
+                            </div>
+                            <div class="chips">
+                                @if (client.AllowedTools.Count == 0)
+                                {
+                                    <span class="chips-empty">No tools allowed</span>
+                                }
+                                else
+                                {
+                                    foreach (string toolName in client.AllowedTools)
+                                    {
+                                        <span class="chip">@toolName</span>
+                                    }
+                                }
+                            </div>
+                            <div class="client-card-actions">
+                                <a class="btn btn-sm @(isSelected ? "btn-primary" : string.Empty)"
+                                   href="~/clients?editClient=@Uri.EscapeDataString(client.ClientId)">
+                                    <i class="bi bi-wrench" aria-hidden="true"></i>Edit access
+                                </a>
+                                <button type="button" class="btn btn-sm copy-btn" data-copy-value="@client.ClientId" aria-label="Copy client ID for @client.ClientName">
+                                    <i class="bi bi-copy" aria-hidden="true"></i><span>Copy ID</span>
+                                </button>
+                                <form method="post"
+                                      asp-page-handler="DeleteClient"
+                                      class="m-0 ms-auto"
+                                      data-confirm="Delete client '@client.ClientName' and revoke its active tokens?">
+                                    <input type="hidden" name="clientId" value="@client.ClientId" />
+                                    <button type="submit" class="btn btn-sm btn-danger-text">
+                                        <i class="bi bi-trash3" aria-hidden="true"></i>Delete
+                                    </button>
+                                </form>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+
+        <section id="pending" class="card pending-card" data-client-section="pending" aria-label="Pending registrations">
+            <div class="card-head">
+                <h2 class="section-title"><i class="bi bi-hourglass-split" aria-hidden="true"></i>Pending registrations</h2>
+                @if (Model.PendingClients.Count > 0)
+                {
+                    <span class="tag is-warn">Awaiting consent</span>
+                }
+            </div>
+            <p class="card-head-subtitle">Temporary Dynamic Client Registration entries awaiting consent at <code>/oauth/authorize</code>.</p>
+            @if (Model.PendingClients.Count == 0)
+            {
+                <p class="empty-state"><i class="bi bi-check2-circle" aria-hidden="true"></i>No pending registrations awaiting approval.</p>
+            }
+            else
+            {
+                DateTimeOffset now = DateTimeOffset.UtcNow;
+                foreach (Lod.EmailManagement.Mcp.Pages.ClientsModel.PendingClientView pending in Model.PendingClients)
+                {
+                    double lifetimeSeconds = Math.Max(1, (pending.ExpiresAt - pending.IssuedAt).TotalSeconds);
+                    double remainingSeconds = Math.Clamp((pending.ExpiresAt - now).TotalSeconds, 0, lifetimeSeconds);
+                    int remainingPercent = (int)Math.Round(remainingSeconds / lifetimeSeconds * 100);
+                    <div class="pending-row">
+                        <partial name="Shared/_ClientIcon" model="pending.Icon" />
+                        <div class="min-w-0">
+                            <div class="pending-name">@pending.ClientName <span class="tag font-monospace">@pending.TokenEndpointAuthMethod</span></div>
+                            <div class="pending-sub font-monospace">@pending.ClientId</div>
+                            <div class="pending-sub font-monospace" title="@string.Join(", ", pending.RedirectUris)">@string.Join(", ", pending.RedirectUris)</div>
+                        </div>
+                        <div class="pending-expiry">
+                            Expires @pending.ExpiresAt.ToString("yyyy-MM-dd HH:mm") UTC
+                            <span class="expiry-bar" aria-hidden="true"><i style="width: @remainingPercent%"></i></span>
+                        </div>
+                        <form method="post"
+                              asp-page-handler="DeleteClient"
+                              class="m-0"
+                              data-confirm="Delete pending registration '@pending.ClientName'?">
+                            <input type="hidden" name="clientId" value="@pending.ClientId" />
+                            <button type="submit" class="btn btn-sm btn-danger-text" aria-label="Delete pending registration @pending.ClientName" title="Delete">
+                                <i class="bi bi-trash3" aria-hidden="true"></i>
+                            </button>
+                        </form>
+                    </div>
+                }
+            }
+        </section>
+    </div>
+
+    @if (editing is not null)
+    {
+        <aside class="card tool-drawer" aria-label="Access settings for @editing.ClientName">
+            <div class="tool-drawer-head">
+                <partial name="Shared/_ClientIcon" model="editing.Icon" />
+                <div class="min-w-0">
+                    <h2 class="tool-drawer-title">Client access</h2>
+                    <div class="tool-drawer-sub">@editing.ClientName · <span class="font-monospace">@editing.ClientId</span></div>
+                </div>
+                <a class="app-icon-button ms-auto" href="~/clients" aria-label="Close access editor" title="Close">
+                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                </a>
+            </div>
+
+            @if (editing.RedirectUris.Count > 0)
+            {
+                <div class="tool-drawer-redirects">
+                    <div class="mcp-meta-label">Redirect URIs</div>
+                    <div class="mcp-meta-value">@string.Join(", ", editing.RedirectUris)</div>
+                </div>
+            }
+
+            <form method="post" asp-page-handler="UpdatePermissions">
+                <input type="hidden" name="clientId" value="@editing.ClientId" />
+
+                <div class="tool-list-head">
+                    <span class="tool-list-title">
+                        Allowed mailboxes
+                        <span id="selected-mailbox-count" class="tool-list-count">@Model.SelectedMailboxIds.Count of @Model.AvailableMailboxes.Count</span>
+                    </span>
+                    @if (Model.AvailableMailboxes.Count > 0)
+                    {
+                        <span class="tool-list-links">
+                            <button type="button" class="link-button" data-mailbox-select="all">Select all</button>
+                            <span aria-hidden="true">·</span>
+                            <button type="button" class="link-button" data-mailbox-select="none">Clear</button>
+                        </span>
+                    }
+                </div>
+
+                @if (Model.AvailableMailboxes.Count == 0)
+                {
+                    <p class="empty-state">No mailboxes are configured on this server.</p>
+                }
+                else
+                {
+                    <div class="mcp-tool-list mb-3">
+                        @for (int index = 0; index < Model.AvailableMailboxes.Count; index++)
+                        {
+                            Lod.EmailManagement.Mcp.Configuration.MailboxAccountOptions mailbox = Model.AvailableMailboxes[index];
+                            bool isChecked = Model.SelectedMailboxIds.Contains(mailbox.Id);
+                            string checkboxId = $"client-mailbox-{index}";
+                            string displayName = string.IsNullOrWhiteSpace(mailbox.DisplayName) ? mailbox.Id : mailbox.DisplayName;
+                            <label class="mcp-tool-option" for="@checkboxId">
+                                <input id="@checkboxId"
+                                       class="toggle-input"
+                                       type="checkbox"
+                                       name="selectedMailboxes"
+                                       value="@mailbox.Id"
+                                       checked="@(isChecked ? "checked" : null)" />
+                                <span class="toggle-switch" aria-hidden="true"></span>
+                                <div class="min-w-0">
+                                    <div class="mcp-tool-name">@mailbox.Id</div>
+                                    <div class="mcp-tool-desc">@displayName · @mailbox.EmailAddress</div>
+                                </div>
+                            </label>
+                        }
+                    </div>
+                }
+
+                <div class="tool-list-head">
+                    <span class="tool-list-title">
+                        Allowed MCP tools
+                        <span id="selected-tool-count" class="tool-list-count">@Model.SelectedToolNames.Count of @Model.AvailableTools.Count</span>
+                    </span>
+                    @if (Model.AvailableTools.Count > 0)
+                    {
+                        <span class="tool-list-links">
+                            <button type="button" class="link-button" data-tool-select="all">Select all</button>
+                            <span aria-hidden="true">·</span>
+                            <button type="button" class="link-button" data-tool-select="none">Clear</button>
+                        </span>
+                    }
+                </div>
+
+                @if (Model.AvailableTools.Count == 0)
+                {
+                    <p class="empty-state">No MCP tools are registered on this server.</p>
+                }
+                else
+                {
+                    <div class="mcp-tool-list">
+                        @for (int index = 0; index < Model.AvailableTools.Count; index++)
+                        {
+                            Lod.EmailManagement.Mcp.Mcp.McpToolDescriptor tool = Model.AvailableTools[index];
+                            bool isChecked = Model.SelectedToolNames.Contains(tool.Name);
+                            string checkboxId = $"client-tool-{index}";
+                            <label class="mcp-tool-option" for="@checkboxId">
+                                <input id="@checkboxId"
+                                       class="toggle-input"
+                                       type="checkbox"
+                                       name="selectedTools"
+                                       value="@tool.Name"
+                                       checked="@(isChecked ? "checked" : null)" />
+                                <span class="toggle-switch" aria-hidden="true"></span>
+                                <div class="min-w-0">
+                                    <div class="mcp-tool-name">@tool.Name</div>
+                                    @if (!string.IsNullOrWhiteSpace(tool.Description))
+                                    {
+                                        <div class="mcp-tool-desc">@tool.Description</div>
+                                    }
+                                </div>
+                            </label>
+                        }
+                    </div>
+                }
+
+                <p class="note-box">
+                    Changes apply immediately to <code>list_mailboxes</code>, <code>tools/list</code>, and <code>tools/call</code> for this client.
+                </p>
+
+                <button type="submit" class="btn btn-primary w-100 justify-content-center">
+                    <i class="bi bi-check2" aria-hidden="true"></i>Save permissions
+                </button>
+            </form>
+        </aside>
+    }
+</div>
+
+@section Scripts {
+    <script>
+        (() => {
+            const wireSelectionGroup = (inputName, countId, selectAttr) => {
+                const checkboxes = Array.from(document.querySelectorAll(`input[name="${inputName}"]`));
+                const countLabel = document.getElementById(countId);
+
+                const updateCount = () => {
+                    if (!countLabel) {
+                        return;
+                    }
+                    const selectedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
+                    countLabel.textContent = `${selectedCount} of ${checkboxes.length}`;
+                };
+
+                checkboxes.forEach((checkbox) => checkbox.addEventListener("change", updateCount));
+
+                document.querySelectorAll(`[${selectAttr}]`).forEach((button) => {
+                    button.addEventListener("click", () => {
+                        const selectAll = button.getAttribute(selectAttr) === "all";
+                        checkboxes.forEach((checkbox) => {
+                            checkbox.checked = selectAll;
+                        });
+                        updateCount();
+                    });
+                });
+            };
+
+            wireSelectionGroup("selectedTools", "selected-tool-count", "data-tool-select");
+            wireSelectionGroup("selectedMailboxes", "selected-mailbox-count", "data-mailbox-select");
+
+            document.querySelectorAll("form[data-confirm]").forEach((form) => {
+                form.addEventListener("submit", (event) => {
+                    const message = form.getAttribute("data-confirm");
+                    if (message && !window.confirm(message)) {
+                        event.preventDefault();
+                    }
+                });
+            });
+
+            document.querySelectorAll(".copy-btn").forEach((button) => {
+                button.addEventListener("click", async () => {
+                    const value = button.getAttribute("data-copy-value");
+                    if (!value || !navigator.clipboard) {
+                        return;
+                    }
+
+                    await navigator.clipboard.writeText(value);
+                    const label = button.querySelector("span");
+                    const originalText = label ? label.textContent : "";
+                    if (label) {
+                        label.textContent = "Copied!";
+                    }
+                    setTimeout(() => {
+                        if (label) {
+                            label.textContent = originalText;
+                        }
+                    }, 1500);
+                });
+            });
+
+            const filterButtons = Array.from(document.querySelectorAll("[data-client-filter]"));
+            const sections = Array.from(document.querySelectorAll("[data-client-section]"));
+            filterButtons.forEach((button) => {
+                button.addEventListener("click", () => {
+                    const filter = button.getAttribute("data-client-filter");
+                    filterButtons.forEach((other) => {
+                        const isActive = other === button;
+                        other.classList.toggle("is-active", isActive);
+                        other.setAttribute("aria-selected", isActive ? "true" : "false");
+                    });
+                    sections.forEach((section) => {
+                        const name = section.getAttribute("data-client-section");
+                        section.hidden = filter !== "all" && filter !== name;
+                    });
+                });
+            });
+        })();
+    </script>
+}
