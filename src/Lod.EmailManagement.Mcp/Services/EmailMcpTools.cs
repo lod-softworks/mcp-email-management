@@ -12,7 +12,13 @@ public class EmailMcpTools(
     IMailboxAccessPolicy? mailboxAccessPolicy = null,
     IHttpContextAccessor? httpContextAccessor = null)
 {
-    [McpServerTool(Name = "list_mailboxes")]
+    [McpServerTool(
+        Name = "list_mailboxes",
+        Title = "List Mailboxes",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false)]
     [Description("Lists all configured mailboxes accessible to the current client in the email management service.")]
     public async Task<IReadOnlyList<MailboxSummary>> ListMailboxes(CancellationToken cancellationToken = default)
     {
@@ -26,7 +32,13 @@ public class EmailMcpTools(
         return mailboxes.Where(mailbox => mailboxAccessPolicy.CanAccessMailbox(clientId, mailbox.Id)).ToList();
     }
 
-    [McpServerTool(Name = "list_folders")]
+    [McpServerTool(
+        Name = "list_folders",
+        Title = "List Folders",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false)]
     [Description("Lists all folders and folder hierarchies for a specified mailbox.")]
     public async Task<IReadOnlyList<MailboxFolder>> ListFolders(
         [Description("The unique identifier of the mailbox.")] string mailboxId,
@@ -35,7 +47,13 @@ public class EmailMcpTools(
         return await mailboxService.ListFolders(mailboxId, cancellationToken);
     }
 
-    [McpServerTool(Name = "list_folder_items")]
+    [McpServerTool(
+        Name = "list_folder_items",
+        Title = "List Folder Items",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false)]
     [Description("Lists email summaries in a specified mailbox folder with pagination and optional unread filter.")]
     public async Task<IReadOnlyList<EmailSummary>> ListFolderItems(
         [Description("The mailbox ID.")] string mailboxId,
@@ -48,7 +66,13 @@ public class EmailMcpTools(
         return await mailboxService.ListFolderItems(mailboxId, folderId, limit, offset, unreadOnly, cancellationToken);
     }
 
-    [McpServerTool(Name = "get_item")]
+    [McpServerTool(
+        Name = "get_item",
+        Title = "Get Item",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false)]
     [Description("Retrieves full email details including headers, plain text and HTML bodies, and attachment metadata.")]
     public async Task<EmailDetail?> GetItem(
         [Description("The mailbox ID.")] string mailboxId,
@@ -60,7 +84,13 @@ public class EmailMcpTools(
         return await mailboxService.GetItem(mailboxId, folderId, itemId, includeBodyHtml, cancellationToken);
     }
 
-    [McpServerTool(Name = "download_attachment")]
+    [McpServerTool(
+        Name = "download_attachment",
+        Title = "Download Attachment",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false)]
     [Description("Downloads an email attachment by ID or file name, returning its metadata and base64 encoded content.")]
     public async Task<EmailAttachmentContent?> DownloadAttachment(
         [Description("The mailbox ID.")] string mailboxId,
@@ -72,7 +102,13 @@ public class EmailMcpTools(
         return await mailboxService.GetAttachment(mailboxId, folderId, itemId, attachmentId, cancellationToken);
     }
 
-    [McpServerTool(Name = "move_item")]
+    [McpServerTool(
+        Name = "move_item",
+        Title = "Move Item",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false)]
     [Description("Moves an email message from a source folder to a target folder.")]
     public async Task<OperationResult> MoveItem(
         [Description("The mailbox ID.")] string mailboxId,
@@ -84,7 +120,13 @@ public class EmailMcpTools(
         return await mailboxService.MoveItem(mailboxId, sourceFolderId, targetFolderId, itemId, cancellationToken);
     }
 
-    [McpServerTool(Name = "trash_item")]
+    [McpServerTool(
+        Name = "trash_item",
+        Title = "Trash Item",
+        ReadOnly = false,
+        Destructive = true,
+        Idempotent = false,
+        OpenWorld = false)]
     [Description("Moves an email message to the designated Trash folder for the mailbox.")]
     public async Task<OperationResult> TrashItem(
         [Description("The mailbox ID.")] string mailboxId,
@@ -95,7 +137,13 @@ public class EmailMcpTools(
         return await mailboxService.TrashItem(mailboxId, folderId, itemId, cancellationToken);
     }
 
-    [McpServerTool(Name = "archive_item")]
+    [McpServerTool(
+        Name = "archive_item",
+        Title = "Archive Item",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false)]
     [Description("Moves an email message to the designated Archive folder for the mailbox.")]
     public async Task<OperationResult> ArchiveItem(
         [Description("The mailbox ID.")] string mailboxId,
@@ -106,7 +154,13 @@ public class EmailMcpTools(
         return await mailboxService.ArchiveItem(mailboxId, folderId, itemId, cancellationToken);
     }
 
-    [McpServerTool(Name = "send_email")]
+    [McpServerTool(
+        Name = "send_email",
+        Title = "Send Email",
+        ReadOnly = false,
+        Destructive = true,
+        Idempotent = false,
+        OpenWorld = true)]
     [Description("Sends an email message from the specified mailbox.")]
     public async Task<OperationResult> SendEmail(
         [Description("The mailbox ID to send from.")] string mailboxId,
@@ -122,7 +176,13 @@ public class EmailMcpTools(
         return await mailboxService.SendEmail(mailboxId, request, cancellationToken);
     }
 
-    [McpServerTool(Name = "create_folder")]
+    [McpServerTool(
+        Name = "create_folder",
+        Title = "Create Folder",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false)]
     [Description("Creates a new folder or directory in the specified mailbox.")]
     public async Task<OperationResult> CreateFolder(
         [Description("The mailbox ID.")] string mailboxId,
@@ -133,7 +193,13 @@ public class EmailMcpTools(
         return await mailboxService.CreateFolder(mailboxId, folderName, parentFolderId, cancellationToken);
     }
 
-    [McpServerTool(Name = "mark_item_read")]
+    [McpServerTool(
+        Name = "mark_item_read",
+        Title = "Mark Item Read",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false)]
     [Description("Marks an email message as read.")]
     public async Task<OperationResult> MarkItemRead(
         [Description("The mailbox ID.")] string mailboxId,
@@ -144,7 +210,13 @@ public class EmailMcpTools(
         return await mailboxService.SetItemReadStatus(mailboxId, folderId, itemId, isRead: true, cancellationToken);
     }
 
-    [McpServerTool(Name = "mark_item_unread")]
+    [McpServerTool(
+        Name = "mark_item_unread",
+        Title = "Mark Item Unread",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false)]
     [Description("Marks an email message as unread.")]
     public async Task<OperationResult> MarkItemUnread(
         [Description("The mailbox ID.")] string mailboxId,
@@ -155,7 +227,13 @@ public class EmailMcpTools(
         return await mailboxService.SetItemReadStatus(mailboxId, folderId, itemId, isRead: false, cancellationToken);
     }
 
-    [McpServerTool(Name = "mark_item_flagged")]
+    [McpServerTool(
+        Name = "mark_item_flagged",
+        Title = "Mark Item Flagged",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false)]
     [Description("Marks an email message as flagged (starred/important).")]
     public async Task<OperationResult> MarkItemFlagged(
         [Description("The mailbox ID.")] string mailboxId,
@@ -166,7 +244,13 @@ public class EmailMcpTools(
         return await mailboxService.SetItemFlaggedStatus(mailboxId, folderId, itemId, isFlagged: true, cancellationToken);
     }
 
-    [McpServerTool(Name = "mark_item_unflagged")]
+    [McpServerTool(
+        Name = "mark_item_unflagged",
+        Title = "Mark Item Unflagged",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false)]
     [Description("Removes the flagged (starred/important) flag from an email message.")]
     public async Task<OperationResult> MarkItemUnflagged(
         [Description("The mailbox ID.")] string mailboxId,

@@ -642,6 +642,69 @@ public sealed partial class McpEndpointIntegrationTests : IClassFixture<McpEndpo
     }
 
     [Fact]
+    public async Task McpClient_ListTools_ExposesTitlesAndAnnotationHintsOverHttp()
+    {
+        Dictionary<string, (string Title, bool ReadOnly, bool Destructive, bool Idempotent, bool OpenWorld)> expectedTools =
+            new(StringComparer.Ordinal)
+            {
+                ["list_mailboxes"] = ("List Mailboxes", true, false, true, false),
+                ["list_folders"] = ("List Folders", true, false, true, false),
+                ["list_folder_items"] = ("List Folder Items", true, false, true, false),
+                ["get_item"] = ("Get Item", true, false, true, false),
+                ["download_attachment"] = ("Download Attachment", true, false, true, false),
+                ["move_item"] = ("Move Item", false, false, false, false),
+                ["trash_item"] = ("Trash Item", false, true, false, false),
+                ["archive_item"] = ("Archive Item", false, false, false, false),
+                ["send_email"] = ("Send Email", false, true, false, true),
+                ["create_folder"] = ("Create Folder", false, false, false, false),
+                ["mark_item_read"] = ("Mark Item Read", false, false, true, false),
+                ["mark_item_unread"] = ("Mark Item Unread", false, false, true, false),
+                ["mark_item_flagged"] = ("Mark Item Flagged", false, false, true, false),
+                ["mark_item_unflagged"] = ("Mark Item Unflagged", false, false, true, false)
+            };
+
+        HttpClient authClient = _factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true
+        });
+
+        const string redirectUri = "http://localhost:41241/callback";
+        ClientRegistrationResponse registered = await RegisterClientAsync(
+            authClient,
+            "Annotations Client",
+            [redirectUri],
+            OAuthConstants.AuthMethods.None);
+
+        string accessToken = await ObtainTokenViaAuthorizationCode(
+            authClient,
+            registered.ClientId,
+            clientSecret: null,
+            redirectUri,
+            expectedTools.Keys.ToArray(),
+            ["work"]);
+
+        await using McpClient mcpClient = await CreateAuthenticatedMcpClient(accessToken);
+
+        IList<McpClientTool> listedTools = await mcpClient.ListToolsAsync();
+        Assert.Equal(expectedTools.Count, listedTools.Count);
+
+        foreach (McpClientTool clientTool in listedTools)
+        {
+            Assert.True(expectedTools.TryGetValue(clientTool.Name, out (string Title, bool ReadOnly, bool Destructive, bool Idempotent, bool OpenWorld) expected),
+                $"Unexpected tool '{clientTool.Name}'.");
+
+            Tool protocolTool = clientTool.ProtocolTool;
+            Assert.Equal(expected.Title, protocolTool.Title);
+            Assert.NotNull(protocolTool.Annotations);
+            Assert.Equal(expected.ReadOnly, protocolTool.Annotations.ReadOnlyHint);
+            Assert.Equal(expected.Destructive, protocolTool.Annotations.DestructiveHint);
+            Assert.Equal(expected.Idempotent, protocolTool.Annotations.IdempotentHint);
+            Assert.Equal(expected.OpenWorld, protocolTool.Annotations.OpenWorldHint);
+        }
+    }
+
+    [Fact]
     public async Task McpClient_AsDynamicConfidentialClient_EnforcesConsentAssignedTools_AndUpdatesOnReauthorization()
     {
         HttpClient authClient = _factory.CreateClient(new WebApplicationFactoryClientOptions

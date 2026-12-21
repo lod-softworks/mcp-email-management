@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Claims;
 using FluentAssertions;
 using Lod.EmailManagement.Mcp.Mcp;
@@ -5,6 +6,8 @@ using Lod.EmailManagement.Mcp.Models;
 using Lod.EmailManagement.Mcp.OAuth;
 using Lod.EmailManagement.Mcp.Services;
 using Microsoft.AspNetCore.Http;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 using Moq;
 
 namespace Lod.EmailManagement.Mcp.Tests;
@@ -308,4 +311,60 @@ public class EmailMcpToolsTests
 
         result.Should().BeNull();
     }
+
+    [Fact]
+    public void AllMcpToolsExposeExpectedTitlesAndAnnotationHints()
+    {
+        Dictionary<string, ExpectedToolMetadata> expectedByName = new(StringComparer.Ordinal)
+        {
+            ["list_mailboxes"] = new("List Mailboxes", ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false),
+            ["list_folders"] = new("List Folders", ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false),
+            ["list_folder_items"] = new("List Folder Items", ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false),
+            ["get_item"] = new("Get Item", ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false),
+            ["download_attachment"] = new("Download Attachment", ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false),
+            ["move_item"] = new("Move Item", ReadOnly: false, Destructive: false, Idempotent: false, OpenWorld: false),
+            ["trash_item"] = new("Trash Item", ReadOnly: false, Destructive: true, Idempotent: false, OpenWorld: false),
+            ["archive_item"] = new("Archive Item", ReadOnly: false, Destructive: false, Idempotent: false, OpenWorld: false),
+            ["send_email"] = new("Send Email", ReadOnly: false, Destructive: true, Idempotent: false, OpenWorld: true),
+            ["create_folder"] = new("Create Folder", ReadOnly: false, Destructive: false, Idempotent: false, OpenWorld: false),
+            ["mark_item_read"] = new("Mark Item Read", ReadOnly: false, Destructive: false, Idempotent: true, OpenWorld: false),
+            ["mark_item_unread"] = new("Mark Item Unread", ReadOnly: false, Destructive: false, Idempotent: true, OpenWorld: false),
+            ["mark_item_flagged"] = new("Mark Item Flagged", ReadOnly: false, Destructive: false, Idempotent: true, OpenWorld: false),
+            ["mark_item_unflagged"] = new("Mark Item Unflagged", ReadOnly: false, Destructive: false, Idempotent: true, OpenWorld: false)
+        };
+
+        List<MethodInfo> toolMethods = typeof(EmailMcpTools)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(static method => method.GetCustomAttribute<McpServerToolAttribute>() is not null)
+            .ToList();
+
+        toolMethods.Should().HaveCount(expectedByName.Count);
+
+        HashSet<string> observedNames = new(StringComparer.Ordinal);
+        foreach (MethodInfo method in toolMethods)
+        {
+            McpServerTool serverTool = McpServerTool.Create(method, _tools);
+            Tool protocolTool = serverTool.ProtocolTool;
+
+            observedNames.Add(protocolTool.Name).Should().BeTrue($"tool '{protocolTool.Name}' should be unique");
+            expectedByName.Should().ContainKey(protocolTool.Name);
+
+            ExpectedToolMetadata expected = expectedByName[protocolTool.Name];
+            protocolTool.Title.Should().Be(expected.Title, $"tool '{protocolTool.Name}' should expose the expected title");
+            protocolTool.Annotations.Should().NotBeNull($"tool '{protocolTool.Name}' should expose annotations");
+            protocolTool.Annotations!.ReadOnlyHint.Should().Be(expected.ReadOnly, $"tool '{protocolTool.Name}' ReadOnlyHint mismatch");
+            protocolTool.Annotations.DestructiveHint.Should().Be(expected.Destructive, $"tool '{protocolTool.Name}' DestructiveHint mismatch");
+            protocolTool.Annotations.IdempotentHint.Should().Be(expected.Idempotent, $"tool '{protocolTool.Name}' IdempotentHint mismatch");
+            protocolTool.Annotations.OpenWorldHint.Should().Be(expected.OpenWorld, $"tool '{protocolTool.Name}' OpenWorldHint mismatch");
+        }
+
+        observedNames.Should().BeEquivalentTo(expectedByName.Keys);
+    }
+
+    private sealed record class ExpectedToolMetadata(
+        string Title,
+        bool ReadOnly,
+        bool Destructive,
+        bool Idempotent,
+        bool OpenWorld);
 }
