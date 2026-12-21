@@ -307,6 +307,11 @@ public sealed class DataProtectionOAuthStore(
             {
                 PersistRefreshTokensLocked();
             }
+
+            logger.LogInformation(
+                "Revoked {RefreshTokenCount} refresh token(s) for OAuth client '{ClientId}'.",
+                removedRefreshTokens,
+                clientId);
         }
     }
 
@@ -350,6 +355,8 @@ public sealed class DataProtectionOAuthStore(
                     _refreshTokens[record.TokenHash] = record;
                 }
             }
+
+            logger.LogInformation("Loaded {RefreshTokenCount} persisted OAuth refresh token(s).", _refreshTokens.Count);
         }
         catch (Exception ex) when (ex is CryptographicException or JsonException or IOException)
         {

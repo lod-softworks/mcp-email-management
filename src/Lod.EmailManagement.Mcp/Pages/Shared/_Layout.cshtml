@@ -12,6 +12,7 @@
     string currentPage = ViewContext.RouteData.Values["page"]?.ToString() ?? string.Empty;
     bool isServerInfoActive = string.Equals(currentPage, "/Index", StringComparison.OrdinalIgnoreCase);
     bool isClientsActive = string.Equals(currentPage, "/Clients", StringComparison.OrdinalIgnoreCase);
+    bool isAuditActive = string.Equals(currentPage, "/Audit", StringComparison.OrdinalIgnoreCase);
     int approvedClientCount = isAuthorizedUser ? ClientStore.GetApprovedClients().Count : 0;
     int pendingClientCount = isAuthorizedUser ? ClientStore.GetPendingClients().Count : 0;
     string hostName = Context.Request.Host.Host;
@@ -58,6 +59,9 @@
                         {
                             <span class="app-nav-count is-warn" title="Pending registrations">@pendingClientCount</span>
                         }
+                    </a>
+                    <a class="app-nav-link @(isAuditActive ? "active" : string.Empty)" href="~/audit" aria-current="@(isAuditActive ? "page" : null)">
+                        <i class="bi bi-journal-text" aria-hidden="true"></i>Audit Log
                     </a>
                 </nav>
                 <div class="app-sidebar-footer">

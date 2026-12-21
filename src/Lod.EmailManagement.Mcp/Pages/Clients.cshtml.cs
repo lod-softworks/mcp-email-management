@@ -1,3 +1,4 @@
+using Lod.EmailManagement.Mcp.Audit;
 using Lod.EmailManagement.Mcp.Configuration;
 using Lod.EmailManagement.Mcp.Mcp;
 using Lod.EmailManagement.Mcp.OAuth;
@@ -16,6 +17,8 @@ public sealed class ClientsModel(
     IOAuthStore oauthStore,
     IMcpToolCatalog toolCatalog,
     IMailboxCatalog mailboxCatalog,
+    IAuditLogService auditLogService,
+    TimeProvider timeProvider,
     ILogger<ClientsModel> logger) : PageModel
 {
     [BindProperty(SupportsGet = true)]
@@ -47,7 +50,7 @@ public sealed class ClientsModel(
         LoadState();
     }
 
-    public IActionResult OnPostUpdatePermissions(
+    public async Task<IActionResult> OnPostUpdatePermissions(
         string? clientId,
         List<string>? selectedTools,
         List<string>? selectedMailboxes)
@@ -86,11 +89,27 @@ public sealed class ClientsModel(
             resolvedTools.Count,
             resolvedMailboxes.Count);
 
+        await auditLogService.RecordUiAccess(
+            new UiAuditLogEntry
+            {
+                TimestampUtc = timeProvider.GetUtcNow().UtcDateTime,
+                UserEmail = ownerEmail,
+                Action = AuditConstants.UiActions.ClientPermissionsUpdated,
+                Path = Request.Path.Value ?? "/clients",
+                HttpMethod = Request.Method,
+                StatusCode = StatusCodes.Status302Found,
+                Outcome = AuditConstants.Outcomes.Allowed,
+                TargetClientId = updated.ClientId,
+                Detail = $"Updated '{updated.ClientName}' to {resolvedTools.Count} tool(s) and {resolvedMailboxes.Count} mailbox(es).",
+                RemoteIp = HttpContext.Connection.RemoteIpAddress?.ToString()
+            },
+            HttpContext.RequestAborted);
+
         StatusMessage = $"Updated access for '{updated.ClientName}' ({resolvedTools.Count} tool(s), {resolvedMailboxes.Count} mailbox(es)).";
         return RedirectToPage("/Clients", new { editClient = updated.ClientId });
     }
 
-    public IActionResult OnPostDeleteClient(string? clientId)
+    public async Task<IActionResult> OnPostDeleteClient(string? clientId)
     {
         ApplyNoCacheHeaders();
 
@@ -116,6 +135,22 @@ public sealed class ClientsModel(
             ownerEmail,
             trimmedClientId,
             displayName);
+
+        await auditLogService.RecordUiAccess(
+            new UiAuditLogEntry
+            {
+                TimestampUtc = timeProvider.GetUtcNow().UtcDateTime,
+                UserEmail = ownerEmail,
+                Action = AuditConstants.UiActions.ClientDeleted,
+                Path = Request.Path.Value ?? "/clients",
+                HttpMethod = Request.Method,
+                StatusCode = StatusCodes.Status302Found,
+                Outcome = AuditConstants.Outcomes.Allowed,
+                TargetClientId = trimmedClientId,
+                Detail = $"Deleted client '{displayName}' and revoked its tokens.",
+                RemoteIp = HttpContext.Connection.RemoteIpAddress?.ToString()
+            },
+            HttpContext.RequestAborted);
 
         StatusMessage = $"Deleted client '{displayName}' and revoked its active tokens.";
         return RedirectToPage("/Clients");
