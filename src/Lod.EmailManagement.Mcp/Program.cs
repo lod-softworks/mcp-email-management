@@ -197,7 +197,11 @@ app.MapGet(MicrosoftAuthConstants.LoginPath, async (
             httpContext.RequestAborted);
 
         return Results.Challenge(
-            new AuthenticationProperties { RedirectUri = safeReturnUrl },
+            new MicrosoftChallengeProperties
+            {
+                RedirectUri = safeReturnUrl,
+                Prompt = MicrosoftAuthConstants.SelectAccountPrompt
+            },
             [MicrosoftAccountDefaults.AuthenticationScheme]);
     })
     .AllowAnonymous();

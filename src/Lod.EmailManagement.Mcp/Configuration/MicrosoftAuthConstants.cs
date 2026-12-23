@@ -11,4 +11,5 @@ public static class MicrosoftAuthConstants
     public const string LogoutPath = "/auth/logout";
     public const string AccessDeniedPath = "/auth/access-denied";
     public const string DefaultTenant = "consumers";
+    public const string SelectAccountPrompt = "select_account";
 }
