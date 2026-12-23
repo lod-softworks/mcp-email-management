@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Lod.EmailManagement.Mcp.Configuration;
 using Lod.EmailManagement.Mcp.Models;
 using Lod.EmailManagement.Mcp.OAuth;
 using Lod.EmailManagement.Mcp.Services;
@@ -873,7 +874,27 @@ public sealed partial class McpEndpointIntegrationTests : IClassFixture<McpEndpo
 
         Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = QueryHelpers.ParseQuery(microsoftUri.Query);
         Assert.Equal(TestMicrosoftClientId, query["client_id"].ToString());
+        Assert.Equal(MicrosoftAuthConstants.SelectAccountPrompt, query["prompt"].ToString());
         Assert.DoesNotContain("offline_access", query["scope"].ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AuthLogin_IncludesSelectAccountPromptForAccountSelection()
+    {
+        HttpClient client = _factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = true
+        });
+
+        HttpResponseMessage loginResponse = await client.GetAsync(MicrosoftAuthConstants.LoginPath);
+        Assert.Equal(HttpStatusCode.Redirect, loginResponse.StatusCode);
+        Uri? microsoftUri = loginResponse.Headers.Location;
+        Assert.NotNull(microsoftUri);
+        Assert.Equal("login.microsoftonline.com", microsoftUri.Host);
+
+        Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = QueryHelpers.ParseQuery(microsoftUri.Query);
+        Assert.Equal(MicrosoftAuthConstants.SelectAccountPrompt, query["prompt"].ToString());
     }
 
     [Fact]
