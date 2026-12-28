@@ -1046,6 +1046,8 @@ public sealed partial class McpEndpointIntegrationTests : IClassFixture<McpEndpo
         Assert.Equal(HttpStatusCode.OK, ownerHome.StatusCode);
         string ownerHtml = await ownerHome.Content.ReadAsStringAsync();
         Assert.Contains("app-sidebar", ownerHtml);
+        Assert.Contains("app-brand-logo", ownerHtml);
+        Assert.DoesNotContain("app-sidebar-logo", ownerHtml);
         Assert.Contains("Server Info", ownerHtml);
         Assert.Contains(TestResourceUri, ownerHtml);
         Assert.Contains(OAuthConstants.Endpoints.Register, ownerHtml);
