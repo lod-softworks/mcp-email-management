@@ -64,6 +64,8 @@ public sealed partial class McpEndpointIntegrationTests : IClassFixture<McpEndpo
         Assert.Contains("/images/lod-softworks-512x512.png?v=", homeHtml);
         Assert.Contains("https://lodsoftworks.com/privacy", homeHtml);
         Assert.Contains("https://lodsoftworks.com/terms", homeHtml);
+        Assert.Contains("app-footer-version", homeHtml);
+        Assert.Contains(ApplicationVersion.Current, homeHtml);
         Assert.Contains("/auth/login", homeHtml);
         Assert.Contains("Registered client", homeHtml);
         Assert.DoesNotContain(OAuthConstants.Endpoints.Register, homeHtml);

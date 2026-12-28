@@ -497,6 +497,10 @@ code {
     color: var(--lod-text-faint);
 }
 
+.app-footer-version {
+    font-variant-numeric: tabular-nums;
+}
+
 .app-footer a {
     color: var(--lod-text-faint);
 }
