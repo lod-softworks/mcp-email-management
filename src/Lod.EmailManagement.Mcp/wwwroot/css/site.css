@@ -75,7 +75,6 @@
     --lod-shadow-lg: 0 18px 40px -12px rgba(16, 24, 40, 0.25);
     --lod-icon-ring: transparent;
     --lod-logo-filter: none;
-    --lod-logo-opacity: 0.55;
 
     --lod-radius: 14px;
     --lod-radius-md: 11px;
@@ -160,7 +159,6 @@
     --lod-shadow-lg: 0 18px 40px -12px rgba(0, 0, 0, 0.7);
     --lod-icon-ring: rgba(255, 255, 255, 0.12);
     --lod-logo-filter: invert(1);
-    --lod-logo-opacity: 0.45;
 }
 
 /* --------------------------------------------------------------------------
@@ -252,22 +250,12 @@ code {
     color: var(--lod-text);
 }
 
-.app-brand-mark {
-    width: 34px;
-    height: 34px;
+.app-brand-logo {
+    display: block;
+    height: 20px;
+    width: auto;
     flex-shrink: 0;
-    border-radius: 10px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    background: linear-gradient(140deg, #5b5bf0, #8b5cf6 60%, #c084fc);
-    box-shadow: 0 6px 16px -6px rgba(91, 91, 240, 0.6);
-}
-
-.app-brand-mark svg {
-    width: 18px;
-    height: 18px;
+    filter: var(--lod-logo-filter);
 }
 
 .app-brand-name {
@@ -435,15 +423,6 @@ code {
 .app-icon-button:hover {
     background: var(--lod-nav-hover);
     color: var(--lod-text);
-}
-
-.app-sidebar-logo {
-    display: block;
-    height: 18px;
-    width: auto;
-    margin: 14px 10px 0;
-    opacity: var(--lod-logo-opacity);
-    filter: var(--lod-logo-filter);
 }
 
 .app-main {
