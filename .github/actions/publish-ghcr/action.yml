@@ -38,11 +38,15 @@ runs:
         ContainerUser: ${{ inputs.container-user }}
       run: |
         # Docker tags cannot contain the SemVer build metadata separator (+).
+        commit_sha=$(git rev-parse HEAD)
         image_tag=${RELEASE_TAG//+/_}
-        export ContainerImageTags="latest;sha-$(git rev-parse HEAD);${image_tag}"
+        dotnet_version=${RELEASE_TAG#[vV]}
+        export ContainerImageTags="latest;sha-${commit_sha};${image_tag}"
 
         dotnet publish "$PROJECT_PATH" \
           -c Release --os linux --arch x64 \
+          -p:Version="${dotnet_version}" \
+          -p:SourceRevisionId="${commit_sha}" \
           -t:PublishContainer \
           -p:ContainerRegistry=ghcr.io \
           -p:ContainerRepository="${CONTAINER_REPOSITORY,,}"

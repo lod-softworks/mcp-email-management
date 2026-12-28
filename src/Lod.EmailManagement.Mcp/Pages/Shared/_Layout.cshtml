@@ -16,6 +16,7 @@
     int approvedClientCount = isAuthorizedUser ? ClientStore.GetApprovedClients().Count : 0;
     int pendingClientCount = isAuthorizedUser ? ClientStore.GetPendingClients().Count : 0;
     string hostName = Context.Request.Host.Host;
+    string appVersion = ApplicationVersion.Current;
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -126,7 +127,14 @@
                 @RenderBody()
             </main>
             <footer class="app-footer">
-                <span>© @DateTime.UtcNow.Year Lod Softworks LLC</span>
+                <span>
+                    © @DateTime.UtcNow.Year Lod Softworks LLC
+                    @if (!string.IsNullOrEmpty(appVersion))
+                    {
+                        <span class="mx-2" aria-hidden="true">·</span>
+                        <span class="app-footer-version">@appVersion</span>
+                    }
+                </span>
                 <span>
                     <a href="https://lodsoftworks.com/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
                     <span class="mx-2">·</span>
